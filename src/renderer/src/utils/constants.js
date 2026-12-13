@@ -1,3 +1,5 @@
+import { getLocalDateIso } from '../../../shared/academicMonths'
+
 export const COURSE_OPTIONS = [
   'Class 6',
   'Class 7',
@@ -31,7 +33,7 @@ export const ACADEMIC_SESSIONS = ['2025-26', '2026-27', '2027-28']
 export const FEE_FREQUENCIES = ['Monthly', 'Yearly']
 
 export function getTodayIso() {
-  return new Date().toISOString().slice(0, 10)
+  return getLocalDateIso()
 }
 
 export function calculateAgeFromDob(dob) {
@@ -62,3 +64,11 @@ export function parseAssignedClasses(value) {
     .map((item) => item.trim())
     .filter(Boolean)
 }
+
+export {
+  JOINING_MONTH_OPTIONS,
+  getAcademicSessionMonths,
+  getCurrentMonthKey,
+  getLastCompletedMonthKey,
+  computeMonthlyPendingDues
+} from '../../../shared/academicMonths'

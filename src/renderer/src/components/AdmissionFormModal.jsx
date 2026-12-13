@@ -89,6 +89,12 @@ export default function AdmissionFormModal({ student, onClose }) {
               {feeFrequency} — ₹{feeAmount}
             </span>
           </div>
+          {feeFrequency === 'Monthly' && (
+            <div className="admission-item">
+              <span className="label">Joining Month (Fee Start)</span>
+              <span className="value">{student.joining_month || 'April'}</span>
+            </div>
+          )}
         </div>
       </div>
 

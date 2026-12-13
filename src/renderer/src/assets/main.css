@@ -135,6 +135,15 @@ button:disabled {
   color: #fff;
 }
 
+.btn-warning {
+  background: #f59e0b;
+  color: #fff;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: #d97706;
+}
+
 .btn-secondary {
   background: #e2e8f0;
   color: #1e293b;
@@ -297,9 +306,17 @@ button.workspace-tab {
 
 .form-actions {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding-top: 8px;
   border-top: 1px solid #e2e8f0;
+}
+
+.form-actions-left {
+  display: flex;
+  gap: 12px;
 }
 
 .photo-field {
@@ -408,6 +425,19 @@ button.workspace-tab {
   background: #dcfce7;
   color: #166534;
   border: 1px solid #bbf7d0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.92rem;
+}
+
+.due-alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
   padding: 12px 14px;
   border-radius: 8px;
   margin-bottom: 16px;
@@ -1059,6 +1089,15 @@ th {
 .badge-unpaid {
   background: #fee2e2;
   color: #991b1b;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.badge-neutral {
+  background: #e2e8f0;
+  color: #334155;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 0.82rem;

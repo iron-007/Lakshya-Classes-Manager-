@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { ArrowLeft, Lock } from 'lucide-react'
 import PassportPhotoField from './PassportPhotoField'
 import { ModernDatePicker } from './ModernDatePicker'
 import { requireApi, getErrorMessage } from '../utils/api'
@@ -46,6 +46,7 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
   const [pendingPhotoDataUrl, setPendingPhotoDataUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const formRef = useRef(null)
 
   const toggleClass = (course) => {
     setForm((prev) => {
@@ -59,8 +60,21 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
     })
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
+  const submitTeacher = async ({ lockAfter = false } = {}) => {
+    const trimmedName = form.name.trim()
+    const trimmedSubject = form.subject.trim()
+    if (!trimmedName || !trimmedSubject) {
+      setError('Teacher Name and Subject Specialty cannot be blank.')
+      return
+    }
+
+    if (
+      lockAfter &&
+      !confirm(`Lock record for ${trimmedName}? Once locked, it cannot be edited.`)
+    ) {
+      return
+    }
+
     setError('')
     setSaving(true)
 
@@ -78,13 +92,20 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
 
       const payload = {
         ...form,
+        name: trimmedName,
+        subject: trimmedSubject,
+        contact: form.contact.trim(),
+        address: form.address.trim(),
         photo_path: finalPhotoPath
       }
 
       if (isEditing) {
         await api.updateTeacher({ ...payload, id: initialTeacher.id })
+        if (lockAfter) {
+          await api.lockTeacher(initialTeacher.id)
+        }
       } else {
-        await api.addTeacher(payload)
+        await api.addTeacher({ ...payload, is_locked: lockAfter ? 1 : 0 })
       }
 
       await onSaved()
@@ -95,12 +116,25 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
     }
   }
 
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    await submitTeacher({ lockAfter: false })
+  }
+
+  const handleLockClick = async () => {
+    if (formRef.current && !formRef.current.reportValidity()) return
+    await submitTeacher({ lockAfter: true })
+  }
+
   return (
     <div className="form-tab-container">
       <div className="page-header-row">
         <div>
           <h2>{isEditing ? `Edit Teacher — ${initialTeacher.name}` : 'Add New Teacher'}</h2>
-          <p className="subtitle">Manage faculty profile, contact, and passport-size photo.</p>
+          <p className="subtitle">
+            Manage faculty profile, contact, and passport-size photo. You can edit this record
+            until you click Lock.
+          </p>
         </div>
         <button type="button" className="btn-secondary back-btn" onClick={onCancel}>
           <ArrowLeft size={16} /> Back to Teachers
@@ -116,7 +150,7 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="dedicated-form-card">
+      <form ref={formRef} onSubmit={handleSubmit} className="dedicated-form-card">
         <div className="form-section">
           <h3>Teacher Details</h3>
           <div className="form-layout-with-photo">
@@ -251,11 +285,21 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
         </div>
 
         <div className="form-actions">
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? 'Saving...' : isEditing ? 'Update Teacher' : 'Save Teacher'}
-          </button>
-          <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>
-            Cancel
+          <div className="form-actions-left">
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : isEditing ? 'Update Teacher' : 'Save Teacher'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>
+              Cancel
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn-warning"
+            onClick={handleLockClick}
+            disabled={saving}
+          >
+            <Lock size={16} /> {isEditing ? 'Lock Teacher' : 'Save & Lock'}
           </button>
         </div>
       </form>

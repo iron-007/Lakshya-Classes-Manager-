@@ -1,21 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
-import { ArrowLeft, Printer, FileText, Lock } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { ArrowLeft, Printer, FileText, Lock, AlertCircle } from 'lucide-react'
 import { requireApi, getErrorMessage } from '../utils/api'
-
-const MONTHS = [
-  { num: '01', label: 'January' },
-  { num: '02', label: 'February' },
-  { num: '03', label: 'March' },
-  { num: '04', label: 'April' },
-  { num: '05', label: 'May' },
-  { num: '06', label: 'June' },
-  { num: '07', label: 'July' },
-  { num: '08', label: 'August' },
-  { num: '09', label: 'September' },
-  { num: '10', label: 'October' },
-  { num: '11', label: 'November' },
-  { num: '12', label: 'December' }
-]
+import {
+  getAcademicSessionMonths,
+  getCurrentMonthKey,
+  getLastCompletedMonthKey
+} from '../utils/constants'
 
 export default function MonthlyStudentFeesTab({
   student,
@@ -24,23 +14,12 @@ export default function MonthlyStudentFeesTab({
   onBack,
   refreshToken
 }) {
-  const currentYear = new Date().getFullYear()
-  const [selectedYear, setSelectedYear] = useState(String(currentYear))
+  const { startYear, sessionLabel, months } = getAcademicSessionMonths(
+    student.academic_session,
+    student.joining_month
+  )
   const [history, setHistory] = useState([])
   const [error, setError] = useState('')
-
-  const loadHistory = useCallback(async () => {
-    try {
-      const rows = await requireApi().getStudentMonthlyHistory({
-        student_id: student.student_id,
-        year: selectedYear
-      })
-      setHistory(rows)
-      setError('')
-    } catch (err) {
-      setError(getErrorMessage(err))
-    }
-  }, [student.student_id, selectedYear])
 
   useEffect(() => {
     let active = true
@@ -48,7 +27,7 @@ export default function MonthlyStudentFeesTab({
       try {
         const rows = await requireApi().getStudentMonthlyHistory({
           student_id: student.student_id,
-          year: selectedYear
+          start_year: startYear
         })
         if (active) {
           setHistory(rows)
@@ -62,48 +41,40 @@ export default function MonthlyStudentFeesTab({
     return () => {
       active = false
     }
-  }, [student.student_id, selectedYear, refreshToken])
+  }, [student.student_id, startYear, refreshToken])
 
   const byMonthKey = new Map(history.map((row) => [row.month_year, row]))
   const expectedFee = student.expected_fee ?? student.monthly_fee ?? 0
-  const yearOptions = []
-  for (let y = currentYear + 2; y >= currentYear - 4; y -= 1) {
-    yearOptions.push(String(y))
-  }
+  const joiningLabel = student.joining_month || 'April'
+  const currentMonthKey = getCurrentMonthKey()
+  const lastCompletedKey = getLastCompletedMonthKey()
+  const overdueMonths = months.filter((m) => m.key <= lastCompletedKey && !byMonthKey.has(m.key))
+  const totalOverdueAmount = overdueMonths.length * (Number(expectedFee) || 0)
 
   return (
     <div>
       <div className="print-only-header">
-        <h1>Lakshya Classes — Monthly Fee Statement ({selectedYear})</h1>
+        <h1>Lakshya Classes — Monthly Fee Statement ({sessionLabel})</h1>
         <p>
           Student: {student.name} (Roll {student.roll_no}) · Branch:{' '}
-          {student.coaching_branch || '-'} · Course: {student.class_grade} · Monthly Fee: ₹
-          {expectedFee}
+          {student.coaching_branch || '-'} · Course: {student.class_grade} · Session:{' '}
+          {sessionLabel} · Joining Month: {joiningLabel} · Monthly Fee: ₹{expectedFee}
         </p>
       </div>
 
       <div className="page-header-row no-print">
         <div>
           <h2>
-            {student.name} — Monthly Fees ({selectedYear})
+            {student.name} — Monthly Fees ({sessionLabel})
           </h2>
           <p className="subtitle">
             Roll No: {student.roll_no} · Branch: {student.coaching_branch || '-'} · Course:{' '}
-            {student.class_grade} · Monthly Fee: ₹{expectedFee}
+            {student.class_grade} · Session: {sessionLabel} · From: {joiningLabel} · Monthly Fee:
+            ₹{expectedFee}
           </p>
         </div>
 
         <div className="action-buttons">
-          <label className="inline-filter-field">
-            <span>Year:</span>
-            <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
-              {yearOptions.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </label>
           <button type="button" className="btn-secondary" onClick={() => window.print()}>
             <Printer size={16} /> Print Statement
           </button>
@@ -112,6 +83,18 @@ export default function MonthlyStudentFeesTab({
           </button>
         </div>
       </div>
+
+      {overdueMonths.length > 0 && (
+        <div className="due-alert-banner" role="status">
+          <AlertCircle size={18} />
+          <span>
+            <strong>
+              {overdueMonths.length} {overdueMonths.length === 1 ? 'Month' : 'Months'} Overdue:
+            </strong>{' '}
+            {overdueMonths.map((m) => m.shortLabel).join(', ')} (Total Due: ₹{totalOverdueAmount})
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="error-banner no-print" role="alert">
@@ -132,20 +115,31 @@ export default function MonthlyStudentFeesTab({
           </tr>
         </thead>
         <tbody>
-          {MONTHS.map((m) => {
-            const monthKey = `${selectedYear}-${m.num}`
-            const record = byMonthKey.get(monthKey)
+          {months.map((m) => {
+            const record = byMonthKey.get(m.key)
             const isPaid = Boolean(record)
-            const periodLabel = `${m.label} ${selectedYear}`
+            const isOverdue = !isPaid && m.key <= lastCompletedKey
+            const isCurrentMonth = !isPaid && m.key === currentMonthKey
+            const periodLabel = `${m.label} ${m.year}`
+            const statusClass = isPaid
+              ? 'badge-paid'
+              : isOverdue
+                ? 'badge-unpaid'
+                : 'badge-neutral'
+            const statusText = isPaid
+              ? 'Paid'
+              : isOverdue
+                ? 'Overdue'
+                : isCurrentMonth
+                  ? 'Current Month'
+                  : 'Upcoming'
             return (
-              <tr key={monthKey}>
+              <tr key={m.key}>
                 <td>
-                  <strong>{m.label}</strong> <span className="cell-sub">{selectedYear}</span>
+                  <strong>{m.label}</strong> <span className="cell-sub">{m.year}</span>
                 </td>
                 <td>
-                  <span className={isPaid ? 'badge-paid' : 'badge-unpaid'}>
-                    {isPaid ? 'Paid' : 'Unpaid'}
-                  </span>
+                  <span className={statusClass}>{statusText}</span>
                 </td>
                 <td>
                   {isPaid ? (
@@ -189,9 +183,8 @@ export default function MonthlyStudentFeesTab({
                       onClick={() =>
                         onOpenMarkPaid({
                           student,
-                          monthYear: monthKey,
-                          periodLabel,
-                          onSuccess: loadHistory
+                          monthYear: m.key,
+                          periodLabel
                         })
                       }
                     >

@@ -2,16 +2,15 @@ import { useState, useEffect, useCallback } from 'react'
 import { Printer, Trash2, X } from 'lucide-react'
 import { ModernDatePicker } from './ModernDatePicker'
 import { requireApi, getErrorMessage } from '../utils/api'
-import { COURSE_OPTIONS, BRANCH_OPTIONS, parseAssignedClasses } from '../utils/constants'
+import { COURSE_OPTIONS, BRANCH_OPTIONS, parseAssignedClasses, getTodayIso } from '../utils/constants'
 
 export default function DailyActivityView() {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getTodayIso()
   const [activities, setActivities] = useState([])
   const [teachers, setTeachers] = useState([])
   const [filterDate, setFilterDate] = useState('')
   const [filterBranch, setFilterBranch] = useState('')
   const [filterClass, setFilterClass] = useState('')
-  const [editingId, setEditingId] = useState(null)
   const [showDeleteRangeModal, setShowDeleteRangeModal] = useState(false)
   const [rangeForm, setRangeForm] = useState({
     start_date: '',
@@ -80,18 +79,6 @@ export default function DailyActivityView() {
     }
   }, [filterDate, filterBranch, filterClass])
 
-  const resetForm = () => {
-    setForm({
-      date: today,
-      coaching_branch: '',
-      class_grade: '',
-      teacher_id: '',
-      topic_studied: '',
-      notes: ''
-    })
-    setEditingId(null)
-  }
-
   const handleBranchChange = (selectedBranch) => {
     setForm((prev) => {
       const stillValid = teachers.some(
@@ -127,37 +114,25 @@ export default function DailyActivityView() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    const trimmedTopic = form.topic_studied.trim()
+    if (!trimmedTopic) {
+      setError('Topic Studied cannot be blank.')
+      return
+    }
     setError('')
     try {
       const api = requireApi()
-      const payload = {
+      await api.addActivity({
         ...form,
+        topic_studied: trimmedTopic,
+        notes: form.notes.trim(),
         teacher_id: form.teacher_id ? Number(form.teacher_id) : null
-      }
-      if (editingId !== null) {
-        await api.updateActivity({ ...payload, id: editingId })
-        resetForm()
-      } else {
-        await api.addActivity(payload)
-        setForm({ ...form, topic_studied: '', notes: '' })
-      }
+      })
+      setForm({ ...form, topic_studied: '', notes: '' })
       await loadData()
     } catch (err) {
       setError(getErrorMessage(err))
     }
-  }
-
-  const handleEdit = (activity) => {
-    setError('')
-    setEditingId(activity.id)
-    setForm({
-      date: activity.date,
-      coaching_branch: activity.coaching_branch || '',
-      class_grade: activity.class_grade,
-      teacher_id: activity.teacher_id ? String(activity.teacher_id) : '',
-      topic_studied: activity.topic_studied,
-      notes: activity.notes || ''
-    })
   }
 
   const handleDelete = async (id) => {
@@ -166,7 +141,6 @@ export default function DailyActivityView() {
     setStatusMessage('')
     try {
       await requireApi().deleteActivity(id)
-      if (editingId === id) resetForm()
       await loadData()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -210,7 +184,6 @@ export default function DailyActivityView() {
     try {
       const res = await requireApi().deleteActivityRange(rangeForm)
       setShowDeleteRangeModal(false)
-      resetForm()
       setStatusMessage(
         `Deleted ${res?.deletedCount ?? 0} activity log(s) from ${rangeForm.start_date} to ${rangeForm.end_date}.`
       )
@@ -230,9 +203,8 @@ export default function DailyActivityView() {
     form.coaching_branch && form.class_grade
       ? teachers.filter(
           (t) =>
-            (t.coaching_branch === form.coaching_branch &&
-              parseAssignedClasses(t.assigned_classes).includes(form.class_grade)) ||
-            (editingId !== null && String(t.id) === String(form.teacher_id))
+            t.coaching_branch === form.coaching_branch &&
+            parseAssignedClasses(t.assigned_classes).includes(form.class_grade)
         )
       : []
 
@@ -354,13 +326,8 @@ export default function DailyActivityView() {
           onChange={(e) => setForm({ ...form, notes: e.target.value })}
         />
         <button type="submit" className="btn-primary">
-          {editingId !== null ? 'Update Activity' : 'Log Activity'}
+          Log Activity
         </button>
-        {editingId !== null && (
-          <button type="button" className="btn-secondary" onClick={resetForm}>
-            Cancel
-          </button>
-        )}
       </form>
 
       <div className="filter-bar no-print">
@@ -431,14 +398,9 @@ export default function DailyActivityView() {
                 <td>{a.topic_studied}</td>
                 <td>{a.notes || '-'}</td>
                 <td className="no-print">
-                  <div className="action-buttons">
-                    <button type="button" className="btn-secondary" onClick={() => handleEdit(a)}>
-                      Edit
-                    </button>
-                    <button type="button" className="btn-danger" onClick={() => handleDelete(a.id)}>
-                      Delete
-                    </button>
-                  </div>
+                  <button type="button" className="btn-danger" onClick={() => handleDelete(a.id)}>
+                    Delete
+                  </button>
                 </td>
               </tr>
             ))

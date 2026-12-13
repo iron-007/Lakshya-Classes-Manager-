@@ -7,11 +7,13 @@ const api = {
   getStudents: () => ipcRenderer.invoke('students:getAll'),
   addStudent: (data) => ipcRenderer.invoke('students:add', data),
   updateStudent: (data) => ipcRenderer.invoke('students:update', data),
+  lockStudent: (id) => ipcRenderer.invoke('students:lock', id),
   deleteStudent: (id) => ipcRenderer.invoke('students:delete', id),
 
   getTeachers: () => ipcRenderer.invoke('teachers:getAll'),
   addTeacher: (data) => ipcRenderer.invoke('teachers:add', data),
   updateTeacher: (data) => ipcRenderer.invoke('teachers:update', data),
+  lockTeacher: (id) => ipcRenderer.invoke('teachers:lock', id),
   deleteTeacher: (id) => ipcRenderer.invoke('teachers:delete', id),
 
   getCourseFees: () => ipcRenderer.invoke('courseFees:getAll'),
@@ -19,7 +21,6 @@ const api = {
 
   getActivities: (filter) => ipcRenderer.invoke('activities:getByFilter', filter),
   addActivity: (data) => ipcRenderer.invoke('activities:add', data),
-  updateActivity: (data) => ipcRenderer.invoke('activities:update', data),
   deleteActivity: (id) => ipcRenderer.invoke('activities:delete', id),
   deleteActivityRange: (filter) => ipcRenderer.invoke('activities:deleteRange', filter),
 

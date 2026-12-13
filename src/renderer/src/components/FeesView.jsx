@@ -18,6 +18,7 @@ export default function FeesView() {
   const [branchFilter, setBranchFilter] = useState('')
   const [classFilter, setClassFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('All') // All | Paid | Unpaid (Yearly only)
+  const [duesFilter, setDuesFilter] = useState('All') // All | Due | Clear (Monthly only)
   const [records, setRecords] = useState([])
 
   // Dedicated tab state for viewing a Monthly student's Jan-Dec ledger
@@ -123,9 +124,8 @@ export default function FeesView() {
       setPaymentModal(null)
       if (paymentModal.frequency === 'Monthly') {
         setLedgerRefreshToken((n) => n + 1)
-      } else {
-        await loadFees()
       }
+      await loadFees()
     } catch (err) {
       setPaymentError(getErrorMessage(err))
     } finally {
@@ -143,9 +143,14 @@ export default function FeesView() {
       ? searchedRecords.filter((r) =>
           statusFilter === 'All' ? true : r.status === statusFilter
         )
-      : searchedRecords
+      : searchedRecords.filter((r) => {
+          if (duesFilter === 'Due') return (r.due_count || 0) > 0
+          if (duesFilter === 'Clear') return (r.due_count || 0) === 0
+          return true
+        })
 
   const unpaidCount = searchedRecords.filter((r) => r.status === 'Unpaid').length
+  const dueStudentsCount = searchedRecords.filter((r) => (r.due_count || 0) > 0).length
   const availableCourses = [...new Set([...COURSE_OPTIONS, ...records.map((r) => r.class_grade)])].filter(
     Boolean
   )
@@ -154,7 +159,11 @@ export default function FeesView() {
   ].filter(Boolean)
 
   const hasActiveFilters = Boolean(
-    search || branchFilter || classFilter || (feeFrequency === 'Yearly' && statusFilter !== 'All')
+    search ||
+      branchFilter ||
+      classFilter ||
+      (feeFrequency === 'Yearly' && statusFilter !== 'All') ||
+      (feeFrequency === 'Monthly' && duesFilter !== 'All')
   )
 
   const isMonthlyStudentTabActive =
@@ -223,6 +232,9 @@ export default function FeesView() {
               {classFilter ? ` · Course: ${classFilter}` : ''}
               {feeFrequency === 'Yearly' && statusFilter !== 'All'
                 ? ` · Status: ${statusFilter}`
+                : ''}
+              {feeFrequency === 'Monthly' && duesFilter !== 'All'
+                ? ` · Dues: ${duesFilter === 'Due' ? 'Pending Dues Only' : 'Up to Date'}`
                 : ''}
             </p>
           </div>
@@ -309,11 +321,19 @@ export default function FeesView() {
               ))}
             </select>
 
-            {feeFrequency === 'Yearly' && (
+            {feeFrequency === 'Yearly' ? (
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                 <option value="All">All Students ({searchedRecords.length})</option>
                 <option value="Unpaid">Unpaid Only ({unpaidCount})</option>
                 <option value="Paid">Paid Only ({searchedRecords.length - unpaidCount})</option>
+              </select>
+            ) : (
+              <select value={duesFilter} onChange={(e) => setDuesFilter(e.target.value)}>
+                <option value="All">All Students ({searchedRecords.length})</option>
+                <option value="Due">Pending Dues Only ({dueStudentsCount})</option>
+                <option value="Clear">
+                  Up to Date ({searchedRecords.length - dueStudentsCount})
+                </option>
               </select>
             )}
 
@@ -326,6 +346,7 @@ export default function FeesView() {
                   setBranchFilter('')
                   setClassFilter('')
                   setStatusFilter('All')
+                  setDuesFilter('All')
                 }}
               >
                 Clear Filters
@@ -342,19 +363,23 @@ export default function FeesView() {
                   <th>Branch</th>
                   <th>Course &amp; Session</th>
                   <th>Monthly Fee</th>
+                  <th>Pending Dues</th>
                   <th className="no-print">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {displayed.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="empty-row">
+                    <td colSpan="7" className="empty-row">
                       No monthly fee students found for the selected filters.
                     </td>
                   </tr>
                 ) : (
                   displayed.map((r) => {
                     const expectedFee = r.expected_fee ?? r.monthly_fee ?? 0
+                    const dueCount = r.due_count || 0
+                    const dueMonths = Array.isArray(r.due_months) ? r.due_months : []
+                    const totalDue = r.total_due || 0
                     return (
                       <tr key={r.student_id}>
                         <td>{r.roll_no}</td>
@@ -368,7 +393,26 @@ export default function FeesView() {
                             <div className="cell-sub">{r.academic_session}</div>
                           )}
                         </td>
-                        <td>₹{expectedFee}</td>
+                        <td>
+                          <div>₹{expectedFee}</div>
+                          {r.joining_month && (
+                            <div className="cell-sub">From {r.joining_month}</div>
+                          )}
+                        </td>
+                        <td>
+                          {dueCount > 0 ? (
+                            <div>
+                              <span className="badge-unpaid">
+                                {dueCount} {dueCount === 1 ? 'Month' : 'Months'} Due
+                              </span>
+                              <div className="cell-sub">
+                                {dueMonths.join(', ')} · ₹{totalDue}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="badge-paid">Up to Date</span>
+                          )}
+                        </td>
                         <td className="no-print">
                           <button
                             type="button"

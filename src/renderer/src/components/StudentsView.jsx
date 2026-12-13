@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Settings, FileText, Printer } from 'lucide-react'
+import { Plus, Settings, FileText, Printer, Lock } from 'lucide-react'
 import { StoredPhoto } from './PassportPhotoField'
 import CourseFeeSettingsModal from './CourseFeeSettingsModal'
 import AdmissionFormModal from './AdmissionFormModal'
@@ -11,6 +11,7 @@ export default function StudentsView({
   onCourseFeesUpdated,
   onOpenAddStudent,
   onOpenEditStudent,
+  onStudentRemoved,
   refreshToken
 }) {
   const [students, setStudents] = useState([])
@@ -56,6 +57,7 @@ export default function StudentsView({
     setError('')
     try {
       await requireApi().deleteStudent(id)
+      onStudentRemoved?.(id)
       await loadStudents()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -204,6 +206,7 @@ export default function StudentsView({
                   <td className="no-print">
                     <div className="table-avatar-box">
                       <StoredPhoto
+                        key={s.photo_path || 'none'}
                         photoPath={s.photo_path}
                         alt={s.name}
                         className="table-avatar"
@@ -222,7 +225,12 @@ export default function StudentsView({
                     {s.academic_session && <div className="cell-sub">{s.academic_session}</div>}
                   </td>
                   <td>
-                    ₹{feeAmt} <span className="cell-sub">({freq})</span>
+                    <div>
+                      ₹{feeAmt} <span className="cell-sub">({freq})</span>
+                    </div>
+                    {freq === 'Monthly' && s.joining_month && (
+                      <div className="cell-sub">From {s.joining_month}</div>
+                    )}
                   </td>
                   <td>
                     <div>{s.parent_name || '-'}</div>
@@ -240,13 +248,22 @@ export default function StudentsView({
                       >
                         <FileText size={14} /> Generate Admission Form
                       </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => onOpenEditStudent(s)}
-                      >
-                        Edit
-                      </button>
+                      {s.is_locked ? (
+                        <span
+                          className="locked-pill"
+                          title="Student record is locked and cannot be edited"
+                        >
+                          <Lock size={13} /> Locked
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => onOpenEditStudent(s)}
+                        >
+                          Edit
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn-danger"

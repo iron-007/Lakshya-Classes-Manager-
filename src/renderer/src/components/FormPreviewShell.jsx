@@ -156,6 +156,7 @@ export default function FormPreviewShell({
             {showPhoto ? (
               <div className="admission-photo-box">
                 <StoredPhoto
+                  key={photoPath || 'none'}
                   photoPath={photoPath}
                   alt={photoAlt}
                   className="passport-img"

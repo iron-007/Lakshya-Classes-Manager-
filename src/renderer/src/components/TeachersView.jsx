@@ -1,11 +1,16 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Printer, FileText } from 'lucide-react'
+import { Plus, Printer, FileText, Lock } from 'lucide-react'
 import { StoredPhoto } from './PassportPhotoField'
 import TeacherApplicationModal from './TeacherApplicationModal'
 import { requireApi, getErrorMessage } from '../utils/api'
 import { BRANCH_OPTIONS, parseAssignedClasses } from '../utils/constants'
 
-export default function TeachersView({ onOpenAddTeacher, onOpenEditTeacher, refreshToken }) {
+export default function TeachersView({
+  onOpenAddTeacher,
+  onOpenEditTeacher,
+  onTeacherRemoved,
+  refreshToken
+}) {
   const [teachers, setTeachers] = useState([])
   const [search, setSearch] = useState('')
   const [branchFilter, setBranchFilter] = useState('')
@@ -46,6 +51,7 @@ export default function TeachersView({ onOpenAddTeacher, onOpenEditTeacher, refr
     setError('')
     try {
       await requireApi().deleteTeacher(id)
+      onTeacherRemoved?.(id)
       await loadTeachers()
     } catch (err) {
       setError(getErrorMessage(err))
@@ -155,6 +161,7 @@ export default function TeachersView({ onOpenAddTeacher, onOpenEditTeacher, refr
                 <td className="no-print">
                   <div className="table-avatar-box">
                     <StoredPhoto
+                      key={t.photo_path || 'none'}
                       photoPath={t.photo_path}
                       alt={t.name}
                       className="table-avatar"
@@ -190,13 +197,22 @@ export default function TeachersView({ onOpenAddTeacher, onOpenEditTeacher, refr
                     >
                       <FileText size={14} /> Generate Application Form
                     </button>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => onOpenEditTeacher(t)}
-                    >
-                      Edit
-                    </button>
+                    {t.is_locked ? (
+                      <span
+                        className="locked-pill"
+                        title="Teacher record is locked and cannot be edited"
+                      >
+                        <Lock size={13} /> Locked
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => onOpenEditTeacher(t)}
+                      >
+                        Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-danger"

@@ -29,9 +29,11 @@ const STUDENT_MIGRATION_COLUMNS = [
   ['admission_date', 'TEXT'],
   ['fee_frequency', "TEXT NOT NULL DEFAULT 'Monthly'"],
   ['fee_amount', 'REAL NOT NULL DEFAULT 0'],
+  ['joining_month', 'TEXT'],
   ['parent_name', 'TEXT'],
   ['whatsapp_number', 'TEXT'],
-  ['address', 'TEXT']
+  ['address', 'TEXT'],
+  ['is_locked', 'INTEGER NOT NULL DEFAULT 0']
 ]
 
 const TEACHER_MIGRATION_COLUMNS = [
@@ -41,7 +43,8 @@ const TEACHER_MIGRATION_COLUMNS = [
   ['coaching_branch', 'TEXT'],
   ['experience', 'TEXT'],
   ['assigned_classes', 'TEXT'],
-  ['address', 'TEXT']
+  ['address', 'TEXT'],
+  ['is_locked', 'INTEGER NOT NULL DEFAULT 0']
 ]
 
 const FEE_RECORD_MIGRATION_COLUMNS = [
@@ -107,10 +110,12 @@ export async function initDatabase() {
       fee_frequency TEXT NOT NULL DEFAULT 'Monthly',
       monthly_fee REAL NOT NULL DEFAULT 0,
       fee_amount REAL NOT NULL DEFAULT 0,
+      joining_month TEXT,
       parent_name TEXT,
       contact TEXT,
       whatsapp_number TEXT,
-      address TEXT
+      address TEXT,
+      is_locked INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS teachers (
@@ -124,7 +129,8 @@ export async function initDatabase() {
       coaching_branch TEXT,
       experience TEXT,
       assigned_classes TEXT,
-      address TEXT
+      address TEXT,
+      is_locked INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -190,6 +196,14 @@ export async function initDatabase() {
   db.run(
     "UPDATE daily_activities SET class_grade = 'Jee Mains/Advance' WHERE class_grade IN ('JEE Mains', 'JEE Advanced');"
   )
+  db.run(`
+    INSERT OR IGNORE INTO course_fees (course, monthly_fee, yearly_fee)
+    SELECT 'Jee Mains/Advance', monthly_fee, yearly_fee
+    FROM course_fees
+    WHERE course IN ('JEE Mains', 'JEE Advanced')
+      AND (monthly_fee > 0 OR yearly_fee > 0)
+    LIMIT 1;
+  `)
   db.run(
     "DELETE FROM course_fees WHERE course IN ('JEE Mains', 'JEE Advanced');"
   )

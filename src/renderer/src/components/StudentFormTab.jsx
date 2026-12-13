@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { ArrowLeft, Lock } from 'lucide-react'
 import PassportPhotoField from './PassportPhotoField'
 import { ModernDatePicker } from './ModernDatePicker'
 import { requireApi, getErrorMessage } from '../utils/api'
@@ -9,6 +9,7 @@ import {
   GENDER_OPTIONS,
   ACADEMIC_SESSIONS,
   FEE_FREQUENCIES,
+  JOINING_MONTH_OPTIONS,
   getTodayIso,
   calculateAgeFromDob
 } from '../utils/constants'
@@ -28,6 +29,7 @@ function buildInitialStudentForm(student) {
       academic_session: '2026-27',
       admission_date: getTodayIso(),
       fee_frequency: 'Monthly',
+      joining_month: 'April',
       fee_amount: '',
       parent_name: '',
       contact: '',
@@ -37,6 +39,7 @@ function buildInitialStudentForm(student) {
   }
 
   const feeVal = student.fee_amount ?? student.monthly_fee ?? ''
+  const feeFreq = student.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
   return {
     name: student.name || '',
     roll_no: student.roll_no || '',
@@ -49,7 +52,8 @@ function buildInitialStudentForm(student) {
     coaching_branch: student.coaching_branch || '',
     academic_session: student.academic_session || '2026-27',
     admission_date: student.admission_date || getTodayIso(),
-    fee_frequency: student.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly',
+    fee_frequency: feeFreq,
+    joining_month: feeFreq === 'Monthly' ? student.joining_month || 'April' : '',
     fee_amount: feeVal !== '' ? String(feeVal) : '',
     parent_name: student.parent_name || '',
     contact: student.contact || '',
@@ -74,6 +78,7 @@ export default function StudentFormTab({
   const [pendingPhotoDataUrl, setPendingPhotoDataUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const formRef = useRef(null)
 
   const getDefaultFeeFor = (course, frequency) => {
     if (!course) return ''
@@ -104,6 +109,7 @@ export default function StudentFormTab({
     setForm((prev) => ({
       ...prev,
       fee_frequency: frequency,
+      joining_month: frequency === 'Monthly' ? prev.joining_month || 'April' : '',
       fee_amount: prev.class_grade ? getDefaultFeeFor(prev.class_grade, frequency) : prev.fee_amount
     }))
   }
@@ -123,8 +129,23 @@ export default function StudentFormTab({
     }
   }
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
+  const submitStudent = async ({ lockAfter = false } = {}) => {
+    const trimmedName = form.name.trim()
+    const trimmedRollNo = form.roll_no.trim()
+    if (!trimmedName || !trimmedRollNo) {
+      setError('Student Name and Roll No cannot be blank.')
+      return
+    }
+
+    if (
+      lockAfter &&
+      !confirm(
+        `Lock record for ${trimmedName} (Roll ${trimmedRollNo})? Once locked, it cannot be edited.`
+      )
+    ) {
+      return
+    }
+
     setError('')
     setSaving(true)
 
@@ -140,18 +161,30 @@ export default function StudentFormTab({
         finalPhotoPath = photoRes.path
       }
 
+      const rawWhatsapp = sameAsParent ? form.contact : form.whatsapp_number
       const payload = {
         ...form,
+        name: trimmedName,
+        roll_no: trimmedRollNo,
+        school_name: form.school_name.trim(),
+        academic_session: form.academic_session.trim(),
+        parent_name: form.parent_name.trim(),
+        contact: form.contact.trim(),
+        whatsapp_number: rawWhatsapp.trim(),
+        address: form.address.trim(),
         photo_path: finalPhotoPath,
         age: form.age === '' ? null : Number(form.age),
         fee_amount: Number(form.fee_amount) || 0,
-        whatsapp_number: sameAsParent ? form.contact : form.whatsapp_number
+        joining_month: form.fee_frequency === 'Monthly' ? form.joining_month || 'April' : null
       }
 
       if (isEditing) {
         await api.updateStudent({ ...payload, id: initialStudent.id })
+        if (lockAfter) {
+          await api.lockStudent(initialStudent.id)
+        }
       } else {
-        await api.addStudent(payload)
+        await api.addStudent({ ...payload, is_locked: lockAfter ? 1 : 0 })
       }
 
       await onSaved()
@@ -162,12 +195,25 @@ export default function StudentFormTab({
     }
   }
 
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    await submitStudent({ lockAfter: false })
+  }
+
+  const handleLockClick = async () => {
+    if (formRef.current && !formRef.current.reportValidity()) return
+    await submitStudent({ lockAfter: true })
+  }
+
   return (
     <div className="form-tab-container">
       <div className="page-header-row">
         <div>
           <h2>{isEditing ? `Edit Student — ${initialStudent.name}` : 'Add New Student'}</h2>
-          <p className="subtitle">Fill in the student admission, course fee, and parent contact details.</p>
+          <p className="subtitle">
+            Fill in the student admission, course fee, and parent contact details. You can edit
+            this record until you click Lock.
+          </p>
         </div>
         <button type="button" className="btn-secondary back-btn" onClick={onCancel}>
           <ArrowLeft size={16} /> Back to Students
@@ -183,7 +229,7 @@ export default function StudentFormTab({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="dedicated-form-card">
+      <form ref={formRef} onSubmit={handleSubmit} className="dedicated-form-card">
         <div className="form-section">
           <h3>Student Information</h3>
           <div className="form-layout-with-photo">
@@ -342,6 +388,22 @@ export default function StudentFormTab({
               </select>
             </label>
 
+            {form.fee_frequency === 'Monthly' && (
+              <label className="field">
+                <span>Joining Month (Fee Starts From)</span>
+                <select
+                  value={form.joining_month}
+                  onChange={(e) => setForm({ ...form, joining_month: e.target.value })}
+                >
+                  {JOINING_MONTH_OPTIONS.map((month) => (
+                    <option key={month} value={month}>
+                      {month}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             <label className="field">
               <span>Course-Wise Fees (₹ {form.fee_frequency}) *</span>
               <input
@@ -411,11 +473,21 @@ export default function StudentFormTab({
         </div>
 
         <div className="form-actions">
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? 'Saving...' : isEditing ? 'Update Student' : 'Save Student'}
-          </button>
-          <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>
-            Cancel
+          <div className="form-actions-left">
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : isEditing ? 'Update Student' : 'Save Student'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={onCancel} disabled={saving}>
+              Cancel
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn-warning"
+            onClick={handleLockClick}
+            disabled={saving}
+          >
+            <Lock size={16} /> {isEditing ? 'Lock Student' : 'Save & Lock'}
           </button>
         </div>
       </form>

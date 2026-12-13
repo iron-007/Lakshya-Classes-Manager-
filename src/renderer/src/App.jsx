@@ -209,6 +209,9 @@ export default function App() {
                 onCourseFeesUpdated={setCourseFees}
                 onOpenAddStudent={() => openStudentForm(null)}
                 onOpenEditStudent={(student) => openStudentForm(student)}
+                onStudentRemoved={(id) =>
+                  setStudentFormTab((prev) => (prev?.student?.id === id ? null : prev))
+                }
                 refreshToken={studentsRefresh}
               />
             )}
@@ -231,6 +234,9 @@ export default function App() {
               <TeachersView
                 onOpenAddTeacher={() => openTeacherForm(null)}
                 onOpenEditTeacher={(teacher) => openTeacherForm(teacher)}
+                onTeacherRemoved={(id) =>
+                  setTeacherFormTab((prev) => (prev?.teacher?.id === id ? null : prev))
+                }
                 refreshToken={teachersRefresh}
               />
             )}

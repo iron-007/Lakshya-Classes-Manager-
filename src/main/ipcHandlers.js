@@ -2,7 +2,8 @@ import { app, BrowserWindow, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
-import { queryAll, runQuery, getDbPath, getPhotosDir, COURSES } from './database'
+import { queryAll, runQuery, getDbPath, getPhotosDir, saveDatabase, COURSES } from './database'
+import { computeMonthlyPendingDues, getLocalDateIso } from '../shared/academicMonths'
 
 const PHOTOS_ROOT = path.resolve(app.getPath('userData'), 'photos')
 
@@ -72,13 +73,14 @@ export function registerIpcHandlers() {
     const feeFrequency = s.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
     const feeAmount = toNumber(s.fee_amount ?? s.monthly_fee, 0)
     const legacyMonthlyFee = feeFrequency === 'Monthly' ? feeAmount : 0
+    const joiningMonth = feeFrequency === 'Monthly' ? s.joining_month || 'April' : null
 
     runQuery(
       `INSERT INTO students (
         name, roll_no, dob, age, gender, photo_path, school_name,
         class_grade, coaching_branch, academic_session, admission_date, fee_frequency,
-        monthly_fee, fee_amount, parent_name, contact, whatsapp_number, address
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        monthly_fee, fee_amount, joining_month, parent_name, contact, whatsapp_number, address, is_locked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         s.name,
         s.roll_no,
@@ -94,26 +96,36 @@ export function registerIpcHandlers() {
         feeFrequency,
         legacyMonthlyFee,
         feeAmount,
+        joiningMonth,
         s.parent_name || null,
         s.contact || null,
         s.whatsapp_number || null,
-        s.address || null
+        s.address || null,
+        s.is_locked ? 1 : 0
       ]
     )
     return { success: true }
   })
 
   ipcMain.handle('students:update', (_, s) => {
-    const existing = queryAll('SELECT photo_path FROM students WHERE id = ?', [s.id])[0]
+    const existing = queryAll('SELECT photo_path, is_locked FROM students WHERE id = ?', [s.id])[0]
+    if (!existing) {
+      throw new Error('Student record not found.')
+    }
+    if (existing.is_locked) {
+      throw new Error('Student record is locked and cannot be updated.')
+    }
+
     const feeFrequency = s.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
     const feeAmount = toNumber(s.fee_amount ?? s.monthly_fee, 0)
     const legacyMonthlyFee = feeFrequency === 'Monthly' ? feeAmount : 0
+    const joiningMonth = feeFrequency === 'Monthly' ? s.joining_month || 'April' : null
 
     runQuery(
       `UPDATE students SET
         name = ?, roll_no = ?, dob = ?, age = ?, gender = ?, photo_path = ?,
         school_name = ?, class_grade = ?, coaching_branch = ?, academic_session = ?, admission_date = ?,
-        fee_frequency = ?, monthly_fee = ?, fee_amount = ?, parent_name = ?,
+        fee_frequency = ?, monthly_fee = ?, fee_amount = ?, joining_month = ?, parent_name = ?,
         contact = ?, whatsapp_number = ?, address = ?
        WHERE id = ?`,
       [
@@ -131,6 +143,7 @@ export function registerIpcHandlers() {
         feeFrequency,
         legacyMonthlyFee,
         feeAmount,
+        joiningMonth,
         s.parent_name || null,
         s.contact || null,
         s.whatsapp_number || null,
@@ -139,9 +152,14 @@ export function registerIpcHandlers() {
       ]
     )
 
-    if (existing?.photo_path && existing.photo_path !== s.photo_path) {
+    if (existing.photo_path && existing.photo_path !== s.photo_path) {
       removeManagedPhoto(existing.photo_path)
     }
+    return { success: true }
+  })
+
+  ipcMain.handle('students:lock', (_, id) => {
+    runQuery('UPDATE students SET is_locked = 1 WHERE id = ?', [id])
     return { success: true }
   })
 
@@ -165,8 +183,8 @@ export function registerIpcHandlers() {
       : t.assigned_classes || null
 
     runQuery(
-      `INSERT INTO teachers (name, subject, contact, dob, gender, photo_path, coaching_branch, experience, assigned_classes, address)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO teachers (name, subject, contact, dob, gender, photo_path, coaching_branch, experience, assigned_classes, address, is_locked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         t.name,
         t.subject,
@@ -177,14 +195,22 @@ export function registerIpcHandlers() {
         t.coaching_branch || null,
         t.experience || null,
         assignedClasses,
-        t.address || null
+        t.address || null,
+        t.is_locked ? 1 : 0
       ]
     )
     return { success: true }
   })
 
   ipcMain.handle('teachers:update', (_, t) => {
-    const existing = queryAll('SELECT photo_path FROM teachers WHERE id = ?', [t.id])[0]
+    const existing = queryAll('SELECT photo_path, is_locked FROM teachers WHERE id = ?', [t.id])[0]
+    if (!existing) {
+      throw new Error('Teacher record not found.')
+    }
+    if (existing.is_locked) {
+      throw new Error('Teacher record is locked and cannot be updated.')
+    }
+
     const assignedClasses = Array.isArray(t.assigned_classes)
       ? JSON.stringify(t.assigned_classes)
       : t.assigned_classes || null
@@ -207,9 +233,14 @@ export function registerIpcHandlers() {
         t.id
       ]
     )
-    if (existing?.photo_path && existing.photo_path !== t.photo_path) {
+    if (existing.photo_path && existing.photo_path !== t.photo_path) {
       removeManagedPhoto(existing.photo_path)
     }
+    return { success: true }
+  })
+
+  ipcMain.handle('teachers:lock', (_, id) => {
+    runQuery('UPDATE teachers SET is_locked = 1 WHERE id = ?', [id])
     return { success: true }
   })
 
@@ -292,22 +323,6 @@ export function registerIpcHandlers() {
     return { success: true }
   })
 
-  ipcMain.handle('activities:update', (_, a) => {
-    runQuery(
-      'UPDATE daily_activities SET date = ?, coaching_branch = ?, class_grade = ?, teacher_id = ?, topic_studied = ?, notes = ? WHERE id = ?',
-      [
-        a.date,
-        a.coaching_branch || null,
-        a.class_grade,
-        a.teacher_id || null,
-        a.topic_studied,
-        a.notes,
-        a.id
-      ]
-    )
-    return { success: true }
-  })
-
   ipcMain.handle('activities:delete', (_, id) => {
     runQuery('DELETE FROM daily_activities WHERE id = ?', [id])
     return { success: true }
@@ -325,7 +340,8 @@ export function registerIpcHandlers() {
       let where = 'date >= ? AND date <= ?'
       const params = [start_date, end_date]
       if (coaching_branch) {
-        where += ' AND coaching_branch = ?'
+        where +=
+          " AND COALESCE(NULLIF(coaching_branch, ''), (SELECT teachers.coaching_branch FROM teachers WHERE teachers.id = daily_activities.teacher_id)) = ?"
         params.push(coaching_branch)
       }
       if (class_grade) {
@@ -355,6 +371,7 @@ export function registerIpcHandlers() {
         COALESCE(s.fee_frequency, 'Monthly') AS fee_frequency,
         COALESCE(NULLIF(s.fee_amount, 0), s.monthly_fee, 0) AS expected_fee,
         s.monthly_fee,
+        s.joining_month,
         f.id AS fee_id,
         f.amount_paid,
         f.payment_date,
@@ -377,7 +394,37 @@ export function registerIpcHandlers() {
       params.push(class_grade)
     }
     query += ' ORDER BY s.class_grade, s.roll_no'
-    return queryAll(query, params)
+    const rows = queryAll(query, params)
+
+    if (freq === 'Monthly') {
+      const paidRecords = queryAll(
+        `SELECT student_id, month_year
+         FROM fee_records
+         WHERE COALESCE(fee_frequency, 'Monthly') = 'Monthly'`
+      )
+      const paidByStudent = new Map()
+      for (const rec of paidRecords) {
+        if (!paidByStudent.has(rec.student_id)) {
+          paidByStudent.set(rec.student_id, new Set())
+        }
+        paidByStudent.get(rec.student_id).add(rec.month_year)
+      }
+
+      return rows.map((row) => {
+        const dues = computeMonthlyPendingDues({
+          academicSession: row.academic_session,
+          joiningMonth: row.joining_month,
+          expectedFee: row.expected_fee,
+          paidMonthKeys: paidByStudent.get(row.student_id) || new Set()
+        })
+        return {
+          ...row,
+          ...dues
+        }
+      })
+    }
+
+    return rows
   }
 
   ipcMain.handle('fees:getStatus', (_, filter) => {
@@ -393,7 +440,23 @@ export function registerIpcHandlers() {
     })
   })
 
-  ipcMain.handle('fees:getStudentMonthlyHistory', (_, { student_id, year }) => {
+  ipcMain.handle('fees:getStudentMonthlyHistory', (_, { student_id, start_year, year }) => {
+    if (start_year !== undefined && start_year !== null && start_year !== '') {
+      const startNum = Number(start_year)
+      const fromMonth = `${startNum}-04`
+      const toMonth = `${startNum + 1}-03`
+      return queryAll(
+        `SELECT id AS fee_id, month_year, amount_paid, payment_date, notes
+         FROM fee_records
+         WHERE student_id = ?
+           AND COALESCE(fee_frequency, 'Monthly') = 'Monthly'
+           AND month_year >= ?
+           AND month_year <= ?
+         ORDER BY month_year ASC`,
+        [student_id, fromMonth, toMonth]
+      )
+    }
+
     return queryAll(
       `SELECT id AS fee_id, month_year, amount_paid, payment_date, notes
        FROM fee_records
@@ -469,7 +532,7 @@ export function registerIpcHandlers() {
 
     const { filePath } = await dialog.showSaveDialog(win, {
       title: 'Save Admission Form as PDF',
-      defaultPath: defaultFileName || `admission-form-${new Date().toISOString().slice(0, 10)}.pdf`,
+      defaultPath: defaultFileName || `admission-form-${getLocalDateIso()}.pdf`,
       filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
     })
 
@@ -483,14 +546,15 @@ export function registerIpcHandlers() {
     return { success: true, path: filePath }
   })
 
-  // --- 7. BACKUP DATABASE ---
+  // --- 8. BACKUP DATABASE ---
   ipcMain.handle('db:backup', async () => {
     const { filePath } = await dialog.showSaveDialog({
       title: 'Backup Student Database',
-      defaultPath: `school-backup-${new Date().toISOString().slice(0, 10)}.db`,
+      defaultPath: `school-backup-${getLocalDateIso()}.db`,
       filters: [{ name: 'SQLite Database', extensions: ['db'] }]
     })
     if (filePath) {
+      saveDatabase()
       fs.copyFileSync(getDbPath(), filePath)
       return { success: true, path: filePath }
     }
