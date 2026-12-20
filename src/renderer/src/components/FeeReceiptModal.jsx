@@ -43,7 +43,7 @@ export default function FeeReceiptModal({ receipt, onClose }) {
           </div>
           <div className="admission-item">
             <span className="label">Roll No</span>
-            <span className="value">{receipt.roll_no || '-'}</span>
+            <span className="value">{receipt.roll_no || 'Pending Lock'}</span>
           </div>
           <div className="admission-item">
             <span className="label">Course</span>

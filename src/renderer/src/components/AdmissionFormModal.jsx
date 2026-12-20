@@ -1,4 +1,5 @@
 import FormPreviewShell from './FormPreviewShell'
+import { formatMonthKeyLabel } from '../utils/constants'
 
 export default function AdmissionFormModal({ student, onClose }) {
   if (!student) return null
@@ -8,22 +9,31 @@ export default function AdmissionFormModal({ student, onClose }) {
   const safeName = (student.name || 'student').replace(/[^a-z0-9-_]+/gi, '_')
   const safeRoll = (student.roll_no || 'form').replace(/[^a-z0-9-_]+/gi, '_')
 
+  const metaBadges = [
+    {
+      label: 'Academic Session',
+      value: student.academic_session || '-',
+      className: 'admission-session-badge'
+    },
+    {
+      label: 'Coaching Branch',
+      value: student.coaching_branch || '-',
+      className: 'admission-branch-badge'
+    }
+  ]
+  if (student.is_active === 0) {
+    metaBadges.push({
+      label: 'Status',
+      value: `Inactive (From ${formatMonthKeyLabel(student.inactive_month)})${student.inactive_reason ? ` — ${student.inactive_reason}` : ''}`,
+      className: 'admission-session-badge'
+    })
+  }
+
   return (
     <FormPreviewShell
       previewTitle="Admission Form Preview"
       formTitle="Student Admission & Enrollment Form"
-      metaBadges={[
-        {
-          label: 'Academic Session',
-          value: student.academic_session || '-',
-          className: 'admission-session-badge'
-        },
-        {
-          label: 'Coaching Branch',
-          value: student.coaching_branch || '-',
-          className: 'admission-branch-badge'
-        }
-      ]}
+      metaBadges={metaBadges}
       photoPath={student.photo_path}
       photoAlt={`${student.name} passport photo`}
       defaultPdfName={`Admission-${safeName}-${safeRoll}.pdf`}
@@ -39,7 +49,7 @@ export default function AdmissionFormModal({ student, onClose }) {
           </div>
           <div className="admission-item">
             <span className="label">Roll No</span>
-            <span className="value">{student.roll_no || '-'}</span>
+            <span className="value">{student.roll_no || 'Pending Lock'}</span>
           </div>
           <div className="admission-item">
             <span className="label">Date of Birth</span>

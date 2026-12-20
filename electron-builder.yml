@@ -1,5 +1,5 @@
-appId: com.electron.app
-productName: student-manager
+appId: com.lakshyaclasses.manager
+productName: Lakshya Classes Manager
 directories:
   buildResources: build
 files:
@@ -8,10 +8,17 @@ files:
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!node_modules/sql.js/dist/*.zip'
+  - '!node_modules/sql.js/dist/*-debug.*'
+  - '!node_modules/sql.js/dist/sql-asm*'
+  - '!node_modules/sql.js/dist/worker.*'
+  - '!node_modules/sql.js/dist/sql-wasm-browser*'
+  - '!node_modules/sql.js/dist/sql-wasm-inline*'
 asarUnpack:
   - resources/**
+  - node_modules/sql.js/dist/sql-wasm.wasm
 win:
-  executableName: student-manager
+  executableName: LakshyaClassesManager
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -37,6 +44,3 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
-publish:
-  provider: generic
-  url: https://example.com/auto-updates

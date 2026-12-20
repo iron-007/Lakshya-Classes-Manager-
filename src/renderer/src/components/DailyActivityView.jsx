@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Printer, Trash2, X } from 'lucide-react'
 import { ModernDatePicker } from './ModernDatePicker'
+import { useDialog } from '../utils/dialog'
 import { requireApi, getErrorMessage } from '../utils/api'
 import { COURSE_OPTIONS, BRANCH_OPTIONS, parseAssignedClasses, getTodayIso } from '../utils/constants'
 
 export default function DailyActivityView() {
+  const { confirmDialog } = useDialog()
   const today = getTodayIso()
   const [activities, setActivities] = useState([])
   const [teachers, setTeachers] = useState([])
@@ -79,9 +81,11 @@ export default function DailyActivityView() {
     }
   }, [filterDate, filterBranch, filterClass])
 
+  const activeTeachers = teachers.filter((t) => t.is_active !== 0)
+
   const handleBranchChange = (selectedBranch) => {
     setForm((prev) => {
-      const stillValid = teachers.some(
+      const stillValid = activeTeachers.some(
         (t) =>
           String(t.id) === String(prev.teacher_id) &&
           t.coaching_branch === selectedBranch &&
@@ -98,7 +102,7 @@ export default function DailyActivityView() {
 
   const handleClassChange = (selectedClass) => {
     setForm((prev) => {
-      const stillValid = teachers.some(
+      const stillValid = activeTeachers.some(
         (t) =>
           String(t.id) === String(prev.teacher_id) &&
           t.coaching_branch === prev.coaching_branch &&
@@ -136,7 +140,13 @@ export default function DailyActivityView() {
   }
 
   const handleDelete = async (id) => {
-    if (!confirm('Delete this activity log?')) return
+    const confirmed = await confirmDialog({
+      title: 'Delete Activity Log?',
+      message: 'Delete this activity log entry? This cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    })
+    if (!confirmed) return
     setError('')
     setStatusMessage('')
     try {
@@ -158,6 +168,22 @@ export default function DailyActivityView() {
     setShowDeleteRangeModal(true)
   }
 
+  useEffect(() => {
+    if (!showDeleteRangeModal) return undefined
+    const handleKeyDown = (e) => {
+      if (
+        e.key === 'Escape' &&
+        !deletingRange &&
+        !document.querySelector('.dialog-overlay') &&
+        !document.querySelector('.calendar-popover')
+      ) {
+        setShowDeleteRangeModal(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [showDeleteRangeModal, deletingRange])
+
   const handleDeleteRange = async (e) => {
     e.preventDefault()
     setRangeError('')
@@ -175,9 +201,12 @@ export default function DailyActivityView() {
       rangeForm.coaching_branch ? `Branch: ${rangeForm.coaching_branch}` : 'All Branches',
       rangeForm.class_grade ? `Class: ${rangeForm.class_grade}` : 'All Classes'
     ]
-    const confirmed = confirm(
-      `Delete all activity logs from ${rangeForm.start_date} to ${rangeForm.end_date} (${scopeParts.join(', ')})? This cannot be undone.`
-    )
+    const confirmed = await confirmDialog({
+      title: 'Delete Activities by Date Range?',
+      message: `Delete all activity logs from ${rangeForm.start_date} to ${rangeForm.end_date} (${scopeParts.join(', ')})? This cannot be undone.`,
+      confirmLabel: 'Delete Activities',
+      variant: 'danger'
+    })
     if (!confirmed) return
 
     setDeletingRange(true)
@@ -196,12 +225,12 @@ export default function DailyActivityView() {
   }
 
   const branchTeachers = form.coaching_branch
-    ? teachers.filter((t) => t.coaching_branch === form.coaching_branch)
+    ? activeTeachers.filter((t) => t.coaching_branch === form.coaching_branch)
     : []
 
   const teachersForClass =
     form.coaching_branch && form.class_grade
-      ? teachers.filter(
+      ? activeTeachers.filter(
           (t) =>
             t.coaching_branch === form.coaching_branch &&
             parseAssignedClasses(t.assigned_classes).includes(form.class_grade)
@@ -414,6 +443,9 @@ export default function DailyActivityView() {
           role="dialog"
           aria-modal="true"
           aria-label="Delete Activities by Date Range"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deletingRange) setShowDeleteRangeModal(false)
+          }}
         >
           <div className="modal-card modal-sm">
             <div className="modal-header">

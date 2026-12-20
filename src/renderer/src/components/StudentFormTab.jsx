@@ -1,7 +1,8 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { ArrowLeft, Lock } from 'lucide-react'
 import PassportPhotoField from './PassportPhotoField'
 import { ModernDatePicker } from './ModernDatePicker'
+import { useDialog } from '../utils/dialog'
 import { requireApi, getErrorMessage } from '../utils/api'
 import {
   COURSE_OPTIONS,
@@ -10,15 +11,20 @@ import {
   ACADEMIC_SESSIONS,
   FEE_FREQUENCIES,
   JOINING_MONTH_OPTIONS,
+  getCurrentAcademicSession,
+  isValidAcademicSession,
+  buildRollNoPrefix,
+  sanitizePhoneInput,
+  isValidPhone10,
   getTodayIso,
   calculateAgeFromDob
 } from '../utils/constants'
 
 function buildInitialStudentForm(student) {
+  const defaultSession = getCurrentAcademicSession()
   if (!student) {
     return {
       name: '',
-      roll_no: '',
       dob: '',
       age: '',
       gender: '',
@@ -26,7 +32,7 @@ function buildInitialStudentForm(student) {
       school_name: '',
       class_grade: '',
       coaching_branch: '',
-      academic_session: '2026-27',
+      academic_session: defaultSession,
       admission_date: getTodayIso(),
       fee_frequency: 'Monthly',
       joining_month: 'April',
@@ -42,7 +48,6 @@ function buildInitialStudentForm(student) {
   const feeFreq = student.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
   return {
     name: student.name || '',
-    roll_no: student.roll_no || '',
     dob: student.dob || '',
     age: student.age !== null && student.age !== undefined ? String(student.age) : '',
     gender: student.gender || '',
@@ -50,7 +55,7 @@ function buildInitialStudentForm(student) {
     school_name: student.school_name || '',
     class_grade: student.class_grade || '',
     coaching_branch: student.coaching_branch || '',
-    academic_session: student.academic_session || '2026-27',
+    academic_session: student.academic_session || defaultSession,
     admission_date: student.admission_date || getTodayIso(),
     fee_frequency: feeFreq,
     joining_month: feeFreq === 'Monthly' ? student.joining_month || 'April' : '',
@@ -66,9 +71,12 @@ export default function StudentFormTab({
   initialStudent,
   courseFees,
   onSaved,
-  onCancel
+  onCancel,
+  onDirtyChange
 }) {
+  const { confirmDialog } = useDialog()
   const isEditing = Boolean(initialStudent?.id)
+  const [initialSnapshot] = useState(() => JSON.stringify(buildInitialStudentForm(initialStudent)))
   const [form, setForm] = useState(() => buildInitialStudentForm(initialStudent))
   const [sameAsParent, setSameAsParent] = useState(
     () =>
@@ -79,6 +87,28 @@ export default function StudentFormTab({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const formRef = useRef(null)
+  const ageAutoCalculatedRef = useRef(false)
+  const [feeCustomized, setFeeCustomized] = useState(() => {
+    if (!initialStudent?.id || !initialStudent?.class_grade) return false
+    const entry = courseFees.find((c) => c.course === initialStudent.class_grade)
+    if (!entry) return false
+    const freq = initialStudent.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
+    const defaultAmt = freq === 'Yearly' ? entry.yearly_fee : entry.monthly_fee
+    const currentAmt = initialStudent.fee_amount ?? initialStudent.monthly_fee ?? 0
+    return Number(currentAmt) !== Number(defaultAmt)
+  })
+
+  const isDirty = JSON.stringify(form) !== initialSnapshot || Boolean(pendingPhotoDataUrl)
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+  }, [isDirty, onDirtyChange])
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false)
+    }
+  }, [onDirtyChange])
 
   const getDefaultFeeFor = (course, frequency) => {
     if (!course) return ''
@@ -90,18 +120,32 @@ export default function StudentFormTab({
 
   const handleDobChange = (dob) => {
     const calculatedAge = calculateAgeFromDob(dob)
-    setForm((prev) => ({
-      ...prev,
-      dob,
-      age: dob ? calculatedAge : prev.age
-    }))
+    if (dob) {
+      ageAutoCalculatedRef.current = true
+      setForm((prev) => ({
+        ...prev,
+        dob,
+        age: calculatedAge
+      }))
+    } else {
+      const shouldClearAge = ageAutoCalculatedRef.current
+      ageAutoCalculatedRef.current = false
+      setForm((prev) => ({
+        ...prev,
+        dob: '',
+        age: shouldClearAge ? '' : prev.age
+      }))
+    }
   }
 
   const handleCourseChange = (course) => {
     setForm((prev) => ({
       ...prev,
       class_grade: course,
-      fee_amount: getDefaultFeeFor(course, prev.fee_frequency)
+      fee_amount:
+        !feeCustomized || prev.fee_amount === ''
+          ? getDefaultFeeFor(course, prev.fee_frequency)
+          : prev.fee_amount
     }))
   }
 
@@ -110,11 +154,17 @@ export default function StudentFormTab({
       ...prev,
       fee_frequency: frequency,
       joining_month: frequency === 'Monthly' ? prev.joining_month || 'April' : '',
-      fee_amount: prev.class_grade ? getDefaultFeeFor(prev.class_grade, frequency) : prev.fee_amount
+      fee_amount:
+        prev.class_grade && (!feeCustomized || prev.fee_amount === '')
+          ? getDefaultFeeFor(prev.class_grade, frequency)
+          : prev.fee_amount
     }))
   }
 
-  const handleParentContactChange = (contact) => {
+  const courseDefaultFee = getDefaultFeeFor(form.class_grade, form.fee_frequency)
+
+  const handleParentContactChange = (rawContact) => {
+    const contact = sanitizePhoneInput(rawContact)
     setForm((prev) => ({
       ...prev,
       contact,
@@ -129,21 +179,55 @@ export default function StudentFormTab({
     }
   }
 
+  const existingRollNo = (initialStudent?.roll_no || '').trim()
+  const previewPrefix = buildRollNoPrefix({
+    coachingBranch: form.coaching_branch,
+    classGrade: form.class_grade,
+    academicSession: form.academic_session
+  })
+
   const submitStudent = async ({ lockAfter = false } = {}) => {
     const trimmedName = form.name.trim()
-    const trimmedRollNo = form.roll_no.trim()
-    if (!trimmedName || !trimmedRollNo) {
-      setError('Student Name and Roll No cannot be blank.')
+    const trimmedBranch = form.coaching_branch.trim()
+    const trimmedSession = form.academic_session.trim()
+    const trimmedContact = form.contact.trim()
+    const trimmedWhatsapp = (sameAsParent ? form.contact : form.whatsapp_number).trim()
+    if (!trimmedName) {
+      setError('Student Name cannot be blank.')
+      return
+    }
+    if (!form.class_grade) {
+      setError('Please select a Course.')
+      return
+    }
+    if (!trimmedBranch) {
+      setError('Please select a Coaching Branch.')
+      return
+    }
+    if (!trimmedSession || !isValidAcademicSession(trimmedSession)) {
+      setError('Academic Session is required and must be a 1-year session such as 2026-27.')
+      return
+    }
+    if (!isValidPhone10(trimmedContact)) {
+      setError('Parent Contact must be exactly 10 digits (numbers only).')
+      return
+    }
+    if (!isValidPhone10(trimmedWhatsapp)) {
+      setError('WhatsApp Number must be exactly 10 digits (numbers only).')
       return
     }
 
-    if (
-      lockAfter &&
-      !confirm(
-        `Lock record for ${trimmedName} (Roll ${trimmedRollNo})? Once locked, it cannot be edited.`
-      )
-    ) {
-      return
+    if (lockAfter) {
+      const rollNote = existingRollNo
+        ? `Roll No ${existingRollNo} will be kept.`
+        : `A unique Roll No (${previewPrefix}-XX) will be generated automatically.`
+      const confirmed = await confirmDialog({
+        title: isEditing ? 'Lock Student Record?' : 'Save & Lock Student Record?',
+        message: `Lock record for ${trimmedName}? ${rollNote}\nOnce locked, it cannot be edited or deleted.`,
+        confirmLabel: isEditing ? 'Lock Student' : 'Save & Lock',
+        variant: 'warning'
+      })
+      if (!confirmed) return
     }
 
     setError('')
@@ -151,43 +235,33 @@ export default function StudentFormTab({
 
     try {
       const api = requireApi()
-      let finalPhotoPath = form.photo_path
-
-      if (pendingPhotoDataUrl) {
-        const photoRes = await api.savePhoto({
-          category: 'students',
-          dataUrl: pendingPhotoDataUrl
-        })
-        finalPhotoPath = photoRes.path
-      }
-
       const rawWhatsapp = sameAsParent ? form.contact : form.whatsapp_number
       const payload = {
         ...form,
         name: trimmedName,
-        roll_no: trimmedRollNo,
         school_name: form.school_name.trim(),
-        academic_session: form.academic_session.trim(),
+        coaching_branch: trimmedBranch,
+        academic_session: trimmedSession,
         parent_name: form.parent_name.trim(),
         contact: form.contact.trim(),
         whatsapp_number: rawWhatsapp.trim(),
         address: form.address.trim(),
-        photo_path: finalPhotoPath,
+        photo_path: form.photo_path,
+        photo_data_url: pendingPhotoDataUrl || null,
         age: form.age === '' ? null : Number(form.age),
         fee_amount: Number(form.fee_amount) || 0,
-        joining_month: form.fee_frequency === 'Monthly' ? form.joining_month || 'April' : null
+        joining_month: form.fee_frequency === 'Monthly' ? form.joining_month || 'April' : null,
+        is_locked: lockAfter ? 1 : 0
       }
 
-      if (isEditing) {
-        await api.updateStudent({ ...payload, id: initialStudent.id })
-        if (lockAfter) {
-          await api.lockStudent(initialStudent.id)
-        }
-      } else {
-        await api.addStudent({ ...payload, is_locked: lockAfter ? 1 : 0 })
-      }
+      const res = isEditing
+        ? await api.updateStudent({ ...payload, id: initialStudent.id })
+        : await api.addStudent(payload)
 
-      await onSaved()
+      await onSaved({
+        lockedRollNo: lockAfter ? res?.roll_no || '' : '',
+        studentName: trimmedName
+      })
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -244,15 +318,19 @@ export default function StudentFormTab({
                 />
               </label>
 
-              <label className="field">
-                <span>Roll No *</span>
-                <input
-                  placeholder="e.g., 101"
-                  value={form.roll_no}
-                  onChange={(e) => setForm({ ...form, roll_no: e.target.value })}
-                  required
-                />
-              </label>
+              <div className="field">
+                <span>Roll No</span>
+                <div className="readonly-field-box" aria-live="polite">
+                  {existingRollNo ? existingRollNo : 'Pending Lock'}
+                </div>
+                <span className="cell-sub">
+                  {existingRollNo
+                    ? 'Existing roll number (kept on lock)'
+                    : previewPrefix
+                      ? `Auto-generated on lock (${previewPrefix}-XX)`
+                      : 'Select Branch, Course & Session'}
+                </span>
+              </div>
 
               <div className="field">
                 <span>Date of Birth (DOB)</span>
@@ -273,7 +351,10 @@ export default function StudentFormTab({
                   max="100"
                   placeholder="Auto-calculated or enter manually"
                   value={form.age}
-                  onChange={(e) => setForm({ ...form, age: e.target.value })}
+                  onChange={(e) => {
+                    ageAutoCalculatedRef.current = false
+                    setForm({ ...form, age: e.target.value })
+                  }}
                 />
               </label>
 
@@ -335,10 +416,11 @@ export default function StudentFormTab({
             </label>
 
             <label className="field">
-              <span>Coaching Branch</span>
+              <span>Coaching Branch *</span>
               <select
                 value={form.coaching_branch}
                 onChange={(e) => setForm({ ...form, coaching_branch: e.target.value })}
+                required
               >
                 <option value="">-- Select Branch --</option>
                 {BRANCH_OPTIONS.map((branch) => (
@@ -350,12 +432,13 @@ export default function StudentFormTab({
             </label>
 
             <label className="field">
-              <span>Academic Session</span>
+              <span>Academic Session *</span>
               <input
                 list="academic-session-options"
                 placeholder="e.g., 2026-27"
                 value={form.academic_session}
                 onChange={(e) => setForm({ ...form, academic_session: e.target.value })}
+                required
               />
               <datalist id="academic-session-options">
                 {ACADEMIC_SESSIONS.map((session) => (
@@ -412,9 +495,29 @@ export default function StudentFormTab({
                 step="any"
                 placeholder="Enter fee amount"
                 value={form.fee_amount}
-                onChange={(e) => setForm({ ...form, fee_amount: e.target.value })}
+                onChange={(e) => {
+                  setFeeCustomized(e.target.value !== '')
+                  setForm({ ...form, fee_amount: e.target.value })
+                }}
                 required
               />
+              {feeCustomized &&
+                courseDefaultFee !== '' &&
+                Number(form.fee_amount) !== Number(courseDefaultFee) && (
+                  <span className="cell-sub">
+                    Custom fee kept (default: ₹{courseDefaultFee}){' '}
+                    <button
+                      type="button"
+                      className="link-inline-btn"
+                      onClick={() => {
+                        setFeeCustomized(false)
+                        setForm((prev) => ({ ...prev, fee_amount: courseDefaultFee }))
+                      }}
+                    >
+                      Use Default
+                    </button>
+                  </span>
+                )}
             </label>
           </div>
         </div>
@@ -435,7 +538,11 @@ export default function StudentFormTab({
               <span>Parent Contact</span>
               <input
                 type="tel"
-                placeholder="Phone Number"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
+                title="Enter exactly 10 digits (numbers only)"
+                placeholder="10-digit Phone Number"
                 value={form.contact}
                 onChange={(e) => handleParentContactChange(e.target.value)}
               />
@@ -445,10 +552,16 @@ export default function StudentFormTab({
               <span>WhatsApp Number</span>
               <input
                 type="tel"
-                placeholder="WhatsApp Number"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
+                title="Enter exactly 10 digits (numbers only)"
+                placeholder="10-digit WhatsApp Number"
                 value={sameAsParent ? form.contact : form.whatsapp_number}
                 disabled={sameAsParent}
-                onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, whatsapp_number: sanitizePhoneInput(e.target.value) })
+                }
               />
               <label className="checkbox-inline">
                 <input

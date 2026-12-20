@@ -1,5 +1,5 @@
 import FormPreviewShell from './FormPreviewShell'
-import { parseAssignedClasses } from '../utils/constants'
+import { parseAssignedClasses, formatMonthKeyLabel } from '../utils/constants'
 
 export default function TeacherApplicationModal({ teacher, onClose }) {
   if (!teacher) return null
@@ -7,17 +7,26 @@ export default function TeacherApplicationModal({ teacher, onClose }) {
   const safeName = (teacher.name || 'teacher').replace(/[^a-z0-9-_]+/gi, '_')
   const assignedClasses = parseAssignedClasses(teacher.assigned_classes)
 
+  const metaBadges = [
+    {
+      label: 'Coaching Branch',
+      value: teacher.coaching_branch || '-',
+      className: 'admission-branch-badge'
+    }
+  ]
+  if (teacher.is_active === 0) {
+    metaBadges.push({
+      label: 'Status',
+      value: `Inactive (From ${formatMonthKeyLabel(teacher.inactive_month)})${teacher.inactive_reason ? ` — ${teacher.inactive_reason}` : ''}`,
+      className: 'admission-session-badge'
+    })
+  }
+
   return (
     <FormPreviewShell
       previewTitle="Teacher Application Form Preview"
       formTitle="Teacher Application & Faculty Joining Form"
-      metaBadges={[
-        {
-          label: 'Coaching Branch',
-          value: teacher.coaching_branch || '-',
-          className: 'admission-branch-badge'
-        }
-      ]}
+      metaBadges={metaBadges}
       photoPath={teacher.photo_path}
       photoAlt={`${teacher.name} passport photo`}
       defaultPdfName={`Teacher-Application-${safeName}.pdf`}

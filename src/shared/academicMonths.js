@@ -22,19 +22,71 @@ export function getLocalDateIso(referenceDate = new Date()) {
   return `${y}-${m}-${d}`
 }
 
+export function getCurrentAcademicSession(referenceDate = new Date()) {
+  const startYear =
+    referenceDate.getMonth() >= 3 ? referenceDate.getFullYear() : referenceDate.getFullYear() - 1
+  return `${startYear}-${String(startYear + 1).slice(-2)}`
+}
+
+export function getAcademicSessionOptions(referenceDate = new Date()) {
+  const startYear =
+    referenceDate.getMonth() >= 3 ? referenceDate.getFullYear() : referenceDate.getFullYear() - 1
+  return [startYear - 1, startYear, startYear + 1].map(
+    (year) => `${year}-${String(year + 1).slice(-2)}`
+  )
+}
+
+export function isValidAcademicSession(academicSession) {
+  const trimmed = typeof academicSession === 'string' ? academicSession.trim() : ''
+  if (!trimmed) return false
+
+  const fullMatch = trimmed.match(/^(\d{4})-(\d{2}|\d{4})$/)
+  if (fullMatch) {
+    const startYear = Number(fullMatch[1])
+    const endRaw = fullMatch[2]
+    const endYear =
+      endRaw.length === 2 ? Math.floor(startYear / 100) * 100 + Number(endRaw) : Number(endRaw)
+    // Handle century rollover such as 1999-00 or 2099-00
+    const normalizedEnd = endRaw.length === 2 && endYear < startYear ? endYear + 100 : endYear
+    return normalizedEnd === startYear + 1
+  }
+
+  const shortMatch = trimmed.match(/^(\d{2})-(\d{2})$/)
+  if (shortMatch) {
+    const startShort = Number(shortMatch[1])
+    const endShort = Number(shortMatch[2])
+    return endShort === (startShort + 1) % 100
+  }
+
+  return false
+}
+
+export function normalizeSessionStartYear(academicSession) {
+  const trimmed = typeof academicSession === 'string' ? academicSession.trim() : ''
+  if (!trimmed) return null
+  const match4 = trimmed.match(/^(\d{4})(?:-(\d{2}|\d{4}))?$/)
+  if (match4) return Number(match4[1])
+  const match2 = trimmed.match(/^(\d{2})(?:-(\d{2}))?$/)
+  if (match2) return 2000 + Number(match2[1])
+  return null
+}
+
+export function canonicalizeAcademicSession(academicSession) {
+  if (!isValidAcademicSession(academicSession)) return null
+  const startYear = normalizeSessionStartYear(academicSession)
+  if (startYear === null) return null
+  return `${startYear}-${String(startYear + 1).slice(-2)}`
+}
+
 export function getAcademicSessionMonths(academicSession, joiningMonth = '') {
   const trimmed = typeof academicSession === 'string' ? academicSession.trim() : ''
-  const match4 = trimmed.match(/^(\d{4})/)
-  const match2 = !match4 ? trimmed.match(/^(\d{2})(?:-(\d{2}))?$/) : null
+  const validSession = isValidAcademicSession(trimmed)
+  const parsedStartYear = normalizeSessionStartYear(trimmed)
   const now = new Date()
   const fallbackStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
-  const startYear = match4
-    ? Number(match4[1])
-    : match2
-      ? 2000 + Number(match2[1])
-      : fallbackStartYear
+  const startYear = parsedStartYear ?? fallbackStartYear
   const endYear = startYear + 1
-  const sessionLabel = trimmed || `${startYear}-${String(endYear).slice(-2)}`
+  const sessionLabel = `${startYear}-${String(endYear).slice(-2)}`
 
   const normalizedJoining =
     typeof joiningMonth === 'string' ? joiningMonth.trim().toLowerCase() : ''
@@ -57,7 +109,13 @@ export function getAcademicSessionMonths(academicSession, joiningMonth = '') {
     }
   })
 
-  return { startYear, endYear, sessionLabel, months }
+  return {
+    startYear,
+    endYear,
+    sessionLabel: trimmed && validSession ? trimmed : sessionLabel,
+    isValidSession: !trimmed || validSession,
+    months
+  }
 }
 
 export function getCurrentMonthKey(referenceDate = new Date()) {
@@ -71,17 +129,48 @@ export function getLastCompletedMonthKey(referenceDate = new Date()) {
   return getCurrentMonthKey(prevMonthDate)
 }
 
+const SHORT_MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
+]
+
+export function isValidMonthKey(monthKey) {
+  return typeof monthKey === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey.trim())
+}
+
+export function formatMonthKeyLabel(monthKey) {
+  if (!isValidMonthKey(monthKey)) return monthKey || '-'
+  const [year, mm] = monthKey.trim().split('-')
+  return `${SHORT_MONTH_LABELS[Number(mm) - 1]} ${year}`
+}
+
 export function computeMonthlyPendingDues({
   academicSession,
   joiningMonth = '',
   expectedFee = 0,
   paidMonthKeys = new Set(),
+  isActive = true,
+  inactiveMonth = '',
   referenceDate = new Date()
 }) {
   const lastCompletedKey = getLastCompletedMonthKey(referenceDate)
+  const normalizedInactive = !isActive && isValidMonthKey(inactiveMonth) ? inactiveMonth.trim() : null
   const { months } = getAcademicSessionMonths(academicSession, joiningMonth)
   const dueMonths = months.filter(
-    (m) => m.key <= lastCompletedKey && !paidMonthKeys.has(m.key)
+    (m) =>
+      m.key <= lastCompletedKey &&
+      (!normalizedInactive || m.key < normalizedInactive) &&
+      !paidMonthKeys.has(m.key)
   )
 
   return {

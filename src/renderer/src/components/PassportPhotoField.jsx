@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { requireApi } from '../utils/api'
+import { MAX_IMAGE_BYTES } from '../utils/constants'
 
 /**
  * Displays a stored local photo via IPC data URL with an optional fallback label.
  */
 export function StoredPhoto({ photoPath, alt, className = 'passport-img', placeholder = 'No Photo' }) {
-  const [src, setSrc] = useState('')
+  const [loaded, setLoaded] = useState({ path: '', src: '', failed: false })
 
   useEffect(() => {
     let active = true
@@ -15,21 +16,34 @@ export function StoredPhoto({ photoPath, alt, className = 'passport-img', placeh
     requireApi()
       .readPhoto(photoPath)
       .then((dataUrl) => {
-        if (active) setSrc(dataUrl || '')
+        if (active) {
+          setLoaded({ path: photoPath, src: dataUrl || '', failed: false })
+        }
       })
       .catch(() => {
-        if (active) setSrc('')
+        if (active) {
+          setLoaded({ path: photoPath, src: '', failed: true })
+        }
       })
     return () => {
       active = false
     }
   }, [photoPath])
 
-  if (!photoPath || !src) {
+  const src = photoPath && loaded.path === photoPath && !loaded.failed ? loaded.src : ''
+
+  if (!src) {
     return <span className="photo-placeholder-text">{placeholder}</span>
   }
 
-  return <img src={src} alt={alt} className={className} />
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onError={() => setLoaded((prev) => ({ ...prev, failed: true }))}
+    />
+  )
 }
 
 /**
@@ -43,7 +57,8 @@ export default function PassportPhotoField({
   onError
 }) {
   const inputRef = useRef(null)
-  const [storedPreview, setStoredPreview] = useState('')
+  const [stored, setStored] = useState({ path: '', src: '' })
+  const [failedSrc, setFailedSrc] = useState('')
 
   useEffect(() => {
     let active = true
@@ -53,17 +68,19 @@ export default function PassportPhotoField({
     requireApi()
       .readPhoto(photoPath)
       .then((dataUrl) => {
-        if (active) setStoredPreview(dataUrl || '')
+        if (active) setStored({ path: photoPath, src: dataUrl || '' })
       })
       .catch(() => {
-        if (active) setStoredPreview('')
+        if (active) setStored({ path: photoPath, src: '' })
       })
     return () => {
       active = false
     }
   }, [photoPath, pendingDataUrl])
 
-  const previewUrl = pendingDataUrl || (photoPath ? storedPreview : '')
+  const rawPreviewUrl =
+    pendingDataUrl || (photoPath && stored.path === photoPath ? stored.src : '')
+  const previewUrl = rawPreviewUrl && rawPreviewUrl !== failedSrc ? rawPreviewUrl : ''
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0]
@@ -74,22 +91,31 @@ export default function PassportPhotoField({
       e.target.value = ''
       return
     }
+    if (file.size > MAX_IMAGE_BYTES) {
+      onError?.('Photo must be 5 MB or smaller.')
+      e.target.value = ''
+      return
+    }
 
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        setFailedSrc('')
         onSelectPhoto(reader.result)
       }
+      if (inputRef.current) inputRef.current.value = ''
     }
     reader.onerror = () => {
       onError?.('Failed to read the selected photo file.')
+      if (inputRef.current) inputRef.current.value = ''
     }
     reader.readAsDataURL(file)
   }
 
   const handleClear = () => {
     if (inputRef.current) inputRef.current.value = ''
-    setStoredPreview('')
+    setStored({ path: '', src: '' })
+    setFailedSrc('')
     onClearPhoto()
   }
 
@@ -97,7 +123,12 @@ export default function PassportPhotoField({
     <div className="photo-field">
       <div className="passport-preview-box">
         {previewUrl ? (
-          <img src={previewUrl} alt="Passport preview" className="passport-img" />
+          <img
+            src={previewUrl}
+            alt="Passport preview"
+            className="passport-img"
+            onError={() => setFailedSrc(previewUrl)}
+          />
         ) : (
           <span className="photo-placeholder-text">Passport Photo</span>
         )}

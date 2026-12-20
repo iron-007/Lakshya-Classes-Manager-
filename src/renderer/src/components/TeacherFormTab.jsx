@@ -1,13 +1,16 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { ArrowLeft, Lock } from 'lucide-react'
 import PassportPhotoField from './PassportPhotoField'
 import { ModernDatePicker } from './ModernDatePicker'
+import { useDialog } from '../utils/dialog'
 import { requireApi, getErrorMessage } from '../utils/api'
 import {
   COURSE_OPTIONS,
   GENDER_OPTIONS,
   BRANCH_OPTIONS,
   EXPERIENCE_OPTIONS,
+  sanitizePhoneInput,
+  isValidPhone10,
   parseAssignedClasses
 } from '../utils/constants'
 
@@ -40,13 +43,32 @@ function buildInitialTeacherForm(teacher) {
   }
 }
 
-export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
+export default function TeacherFormTab({
+  initialTeacher,
+  onSaved,
+  onCancel,
+  onDirtyChange
+}) {
+  const { confirmDialog } = useDialog()
   const isEditing = Boolean(initialTeacher?.id)
+  const [initialSnapshot] = useState(() => JSON.stringify(buildInitialTeacherForm(initialTeacher)))
   const [form, setForm] = useState(() => buildInitialTeacherForm(initialTeacher))
   const [pendingPhotoDataUrl, setPendingPhotoDataUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const formRef = useRef(null)
+
+  const isDirty = JSON.stringify(form) !== initialSnapshot || Boolean(pendingPhotoDataUrl)
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+  }, [isDirty, onDirtyChange])
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false)
+    }
+  }, [onDirtyChange])
 
   const toggleClass = (course) => {
     setForm((prev) => {
@@ -63,16 +85,24 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
   const submitTeacher = async ({ lockAfter = false } = {}) => {
     const trimmedName = form.name.trim()
     const trimmedSubject = form.subject.trim()
+    const trimmedContact = form.contact.trim()
     if (!trimmedName || !trimmedSubject) {
       setError('Teacher Name and Subject Specialty cannot be blank.')
       return
     }
-
-    if (
-      lockAfter &&
-      !confirm(`Lock record for ${trimmedName}? Once locked, it cannot be edited.`)
-    ) {
+    if (!isValidPhone10(trimmedContact)) {
+      setError('Contact Number must be exactly 10 digits (numbers only).')
       return
+    }
+
+    if (lockAfter) {
+      const confirmed = await confirmDialog({
+        title: isEditing ? 'Lock Teacher Record?' : 'Save & Lock Teacher Record?',
+        message: `Lock record for ${trimmedName}? Once locked, it cannot be edited or deleted.`,
+        confirmLabel: isEditing ? 'Lock Teacher' : 'Save & Lock',
+        variant: 'warning'
+      })
+      if (!confirmed) return
     }
 
     setError('')
@@ -80,32 +110,21 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
 
     try {
       const api = requireApi()
-      let finalPhotoPath = form.photo_path
-
-      if (pendingPhotoDataUrl) {
-        const photoRes = await api.savePhoto({
-          category: 'teachers',
-          dataUrl: pendingPhotoDataUrl
-        })
-        finalPhotoPath = photoRes.path
-      }
-
       const payload = {
         ...form,
         name: trimmedName,
         subject: trimmedSubject,
         contact: form.contact.trim(),
         address: form.address.trim(),
-        photo_path: finalPhotoPath
+        photo_path: form.photo_path,
+        photo_data_url: pendingPhotoDataUrl || null,
+        is_locked: lockAfter ? 1 : 0
       }
 
       if (isEditing) {
         await api.updateTeacher({ ...payload, id: initialTeacher.id })
-        if (lockAfter) {
-          await api.lockTeacher(initialTeacher.id)
-        }
       } else {
-        await api.addTeacher({ ...payload, is_locked: lockAfter ? 1 : 0 })
+        await api.addTeacher(payload)
       }
 
       await onSaved()
@@ -179,9 +198,15 @@ export default function TeacherFormTab({ initialTeacher, onSaved, onCancel }) {
                 <span>Contact Number</span>
                 <input
                   type="tel"
-                  placeholder="Phone Number"
+                  inputMode="numeric"
+                  pattern="[0-9]{10}"
+                  maxLength={10}
+                  title="Enter exactly 10 digits (numbers only)"
+                  placeholder="10-digit Phone Number"
                   value={form.contact}
-                  onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, contact: sanitizePhoneInput(e.target.value) })
+                  }
                 />
               </label>
 

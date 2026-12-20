@@ -1,4 +1,4 @@
-import { getLocalDateIso } from '../../../shared/academicMonths'
+import { getLocalDateIso, getAcademicSessionOptions } from '../../../shared/academicMonths'
 
 export const COURSE_OPTIONS = [
   'Class 6',
@@ -28,9 +28,22 @@ export const EXPERIENCE_OPTIONS = [
 
 export const GENDER_OPTIONS = ['Male', 'Female', 'Other']
 
-export const ACADEMIC_SESSIONS = ['2025-26', '2026-27', '2027-28']
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+export const ACADEMIC_SESSIONS = getAcademicSessionOptions()
 
 export const FEE_FREQUENCIES = ['Monthly', 'Yearly']
+
+export function sanitizePhoneInput(value) {
+  return String(value || '')
+    .replace(/\D/g, '')
+    .slice(0, 10)
+}
+
+export function isValidPhone10(value) {
+  if (!value) return true
+  return /^\d{10}$/.test(String(value).trim())
+}
 
 export function getTodayIso() {
   return getLocalDateIso()
@@ -67,8 +80,16 @@ export function parseAssignedClasses(value) {
 
 export {
   JOINING_MONTH_OPTIONS,
+  getCurrentAcademicSession,
+  getAcademicSessionOptions,
+  isValidAcademicSession,
+  normalizeSessionStartYear,
+  canonicalizeAcademicSession,
   getAcademicSessionMonths,
   getCurrentMonthKey,
   getLastCompletedMonthKey,
+  isValidMonthKey,
+  formatMonthKeyLabel,
   computeMonthlyPendingDues
 } from '../../../shared/academicMonths'
+export { buildRollNoPrefix } from '../../../shared/rollNumbers'

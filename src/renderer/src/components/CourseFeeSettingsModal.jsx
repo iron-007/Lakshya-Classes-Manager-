@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
 import { requireApi, getErrorMessage } from '../utils/api'
 
@@ -13,17 +13,28 @@ export default function CourseFeeSettingsModal({ courseFees, onSaved, onClose })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !saving && !document.querySelector('.dialog-overlay')) {
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [saving, onClose])
+
   const updateRow = (index, field, value) => {
     setRows((prev) =>
       prev.map((row, idx) => {
         if (idx !== index) return row
         if (field === 'monthly_fee') {
           const parsedMonthly = Number(value)
+          const roundedYearly = Math.round(parsedMonthly * 12 * 100) / 100
           const autoYearly =
             value === ''
               ? ''
               : Number.isFinite(parsedMonthly)
-                ? String(parsedMonthly * 12)
+                ? String(roundedYearly)
                 : row.yearly_fee
           return { ...row, monthly_fee: value, yearly_fee: autoYearly }
         }
@@ -53,7 +64,15 @@ export default function CourseFeeSettingsModal({ courseFees, onSaved, onClose })
   }
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Course-Wise Fee Settings">
+    <div
+      className="modal-overlay no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Course-Wise Fee Settings"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose()
+      }}
+    >
       <div className="modal-card modal-md">
         <div className="modal-header">
           <div>

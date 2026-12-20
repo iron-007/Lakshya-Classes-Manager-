@@ -4,7 +4,9 @@ import { requireApi, getErrorMessage } from '../utils/api'
 import {
   getAcademicSessionMonths,
   getCurrentMonthKey,
-  getLastCompletedMonthKey
+  getLastCompletedMonthKey,
+  formatMonthKeyLabel,
+  isValidMonthKey
 } from '../utils/constants'
 
 export default function MonthlyStudentFeesTab({
@@ -46,9 +48,17 @@ export default function MonthlyStudentFeesTab({
   const byMonthKey = new Map(history.map((row) => [row.month_year, row]))
   const expectedFee = student.expected_fee ?? student.monthly_fee ?? 0
   const joiningLabel = student.joining_month || 'April'
+  const isInactive = student.is_active === 0 || student.is_active === false
+  const inactiveMonth =
+    isInactive && isValidMonthKey(student.inactive_month) ? student.inactive_month.trim() : ''
   const currentMonthKey = getCurrentMonthKey()
   const lastCompletedKey = getLastCompletedMonthKey()
-  const overdueMonths = months.filter((m) => m.key <= lastCompletedKey && !byMonthKey.has(m.key))
+  const overdueMonths = months.filter(
+    (m) =>
+      m.key <= lastCompletedKey &&
+      (!inactiveMonth || m.key < inactiveMonth) &&
+      !byMonthKey.has(m.key)
+  )
   const totalOverdueAmount = overdueMonths.length * (Number(expectedFee) || 0)
 
   return (
@@ -56,7 +66,7 @@ export default function MonthlyStudentFeesTab({
       <div className="print-only-header">
         <h1>Lakshya Classes — Monthly Fee Statement ({sessionLabel})</h1>
         <p>
-          Student: {student.name} (Roll {student.roll_no}) · Branch:{' '}
+          Student: {student.name} (Roll {student.roll_no || 'Pending'}) · Branch:{' '}
           {student.coaching_branch || '-'} · Course: {student.class_grade} · Session:{' '}
           {sessionLabel} · Joining Month: {joiningLabel} · Monthly Fee: ₹{expectedFee}
         </p>
@@ -68,7 +78,7 @@ export default function MonthlyStudentFeesTab({
             {student.name} — Monthly Fees ({sessionLabel})
           </h2>
           <p className="subtitle">
-            Roll No: {student.roll_no} · Branch: {student.coaching_branch || '-'} · Course:{' '}
+            Roll No: {student.roll_no || 'Pending'} · Branch: {student.coaching_branch || '-'} · Course:{' '}
             {student.class_grade} · Session: {sessionLabel} · From: {joiningLabel} · Monthly Fee:
             ₹{expectedFee}
           </p>
@@ -83,6 +93,14 @@ export default function MonthlyStudentFeesTab({
           </button>
         </div>
       </div>
+
+      {isInactive && (
+        <div className="inactive-info-banner" role="status">
+          <strong>Inactive Student</strong> — Left from {formatMonthKeyLabel(inactiveMonth)}
+          {student.inactive_reason ? ` (${student.inactive_reason})` : ''}. Remaining unpaid months
+          from {formatMonthKeyLabel(inactiveMonth)} onward are marked <strong>Left Early</strong>.
+        </div>
+      )}
 
       {overdueMonths.length > 0 && (
         <div className="due-alert-banner" role="status">
@@ -118,21 +136,26 @@ export default function MonthlyStudentFeesTab({
           {months.map((m) => {
             const record = byMonthKey.get(m.key)
             const isPaid = Boolean(record)
-            const isOverdue = !isPaid && m.key <= lastCompletedKey
-            const isCurrentMonth = !isPaid && m.key === currentMonthKey
+            const isLeftEarly = !isPaid && Boolean(inactiveMonth) && m.key >= inactiveMonth
+            const isOverdue = !isPaid && !isLeftEarly && m.key <= lastCompletedKey
+            const isCurrentMonth = !isPaid && !isLeftEarly && m.key === currentMonthKey
             const periodLabel = `${m.label} ${m.year}`
             const statusClass = isPaid
               ? 'badge-paid'
-              : isOverdue
-                ? 'badge-unpaid'
-                : 'badge-neutral'
+              : isLeftEarly
+                ? 'badge-left-early'
+                : isOverdue
+                  ? 'badge-unpaid'
+                  : 'badge-neutral'
             const statusText = isPaid
               ? 'Paid'
-              : isOverdue
-                ? 'Overdue'
-                : isCurrentMonth
-                  ? 'Current Month'
-                  : 'Upcoming'
+              : isLeftEarly
+                ? 'Left Early'
+                : isOverdue
+                  ? 'Overdue'
+                  : isCurrentMonth
+                    ? 'Current Month'
+                    : 'Upcoming'
             return (
               <tr key={m.key}>
                 <td>
@@ -176,6 +199,8 @@ export default function MonthlyStudentFeesTab({
                         <Lock size={13} /> Locked
                       </span>
                     </div>
+                  ) : isLeftEarly ? (
+                    <span className="cell-sub">No fee applicable</span>
                   ) : (
                     <button
                       type="button"

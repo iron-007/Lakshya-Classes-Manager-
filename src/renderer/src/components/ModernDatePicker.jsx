@@ -93,13 +93,17 @@ function usePopoverDismiss(open, containerRef, onClose) {
       }
     }
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
     }
     document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, true)
     return () => {
       document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [open, containerRef, onClose])
 }
@@ -113,6 +117,7 @@ export function ModernDatePicker({
   maxYear = new Date().getFullYear() + 5
 }) {
   const containerRef = useRef(null)
+  const hiddenInputRef = useRef(null)
   const today = new Date()
   const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate())
   const parsed = parseIsoDate(value)
@@ -122,7 +127,17 @@ export function ModernDatePicker({
   const [viewYear, setViewYear] = useState(() => parsed?.year ?? today.getFullYear())
   const [viewMonth, setViewMonth] = useState(() => parsed?.month ?? today.getMonth())
 
+  // Clear stuck native custom validity when a valid date is selected programmatically via the calendar
+  useEffect(() => {
+    if (hiddenInputRef.current) {
+      hiddenInputRef.current.setCustomValidity('')
+    }
+  }, [value])
+
   usePopoverDismiss(open, containerRef, () => setOpen(false))
+
+  const effectiveMinYear = parsed ? Math.min(minYear, parsed.year) : minYear
+  const effectiveMaxYear = parsed ? Math.max(maxYear, parsed.year) : maxYear
 
   const toggleOpen = () => {
     if (!open) {
@@ -139,8 +154,9 @@ export function ModernDatePicker({
 
   const goPrevMonth = () => {
     if (viewMonth === 0) {
+      if (viewYear <= effectiveMinYear) return
       setViewMonth(11)
-      setViewYear((y) => Math.max(minYear, y - 1))
+      setViewYear((y) => y - 1)
     } else {
       setViewMonth((m) => m - 1)
     }
@@ -148,12 +164,16 @@ export function ModernDatePicker({
 
   const goNextMonth = () => {
     if (viewMonth === 11) {
+      if (viewYear >= effectiveMaxYear) return
       setViewMonth(0)
-      setViewYear((y) => Math.min(maxYear, y + 1))
+      setViewYear((y) => y + 1)
     } else {
       setViewMonth((m) => m + 1)
     }
   }
+
+  const atMinMonth = viewYear <= effectiveMinYear && viewMonth === 0
+  const atMaxMonth = viewYear >= effectiveMaxYear && viewMonth === 11
 
   const selectCell = (cell) => {
     onChange(toIsoDate(cell.year, cell.month, cell.day))
@@ -161,7 +181,7 @@ export function ModernDatePicker({
   }
 
   const years = []
-  for (let y = maxYear; y >= minYear; y -= 1) {
+  for (let y = effectiveMaxYear; y >= effectiveMinYear; y -= 1) {
     years.push(y)
   }
 
@@ -171,9 +191,12 @@ export function ModernDatePicker({
     <div className="date-picker-wrapper" ref={containerRef}>
       {required && (
         <input
+          ref={hiddenInputRef}
           type="text"
           value={value || ''}
           onChange={() => {}}
+          onInput={(e) => e.target.setCustomValidity('')}
+          onInvalid={(e) => e.target.setCustomValidity('Please select a date.')}
           required
           tabIndex={-1}
           aria-hidden="true"
@@ -210,6 +233,7 @@ export function ModernDatePicker({
               type="button"
               className="calendar-nav-btn"
               onClick={goPrevMonth}
+              disabled={atMinMonth}
               aria-label="Previous month"
             >
               <ChevronLeft size={16} />
@@ -244,6 +268,7 @@ export function ModernDatePicker({
               type="button"
               className="calendar-nav-btn"
               onClick={goNextMonth}
+              disabled={atMaxMonth}
               aria-label="Next month"
             >
               <ChevronRight size={16} />
@@ -341,7 +366,9 @@ export function ModernMonthPicker({
   }
 
   const years = []
-  for (let y = maxYear; y >= minYear; y -= 1) {
+  const effectiveMinYear = Math.min(minYear, parsedYear)
+  const effectiveMaxYear = Math.max(maxYear, parsedYear)
+  for (let y = effectiveMaxYear; y >= effectiveMinYear; y -= 1) {
     years.push(y)
   }
 
@@ -362,7 +389,8 @@ export function ModernMonthPicker({
             <button
               type="button"
               className="calendar-nav-btn"
-              onClick={() => setViewYear((y) => Math.max(minYear, y - 1))}
+              onClick={() => setViewYear((y) => Math.max(effectiveMinYear, y - 1))}
+              disabled={viewYear <= effectiveMinYear}
               aria-label="Previous year"
             >
               <ChevronLeft size={16} />
@@ -385,7 +413,8 @@ export function ModernMonthPicker({
             <button
               type="button"
               className="calendar-nav-btn"
-              onClick={() => setViewYear((y) => Math.min(maxYear, y + 1))}
+              onClick={() => setViewYear((y) => Math.min(effectiveMaxYear, y + 1))}
+              disabled={viewYear >= effectiveMaxYear}
               aria-label="Next year"
             >
               <ChevronRight size={16} />

@@ -1,8 +1,10 @@
 import { useEffect, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Printer, FileDown, ImagePlus, X } from 'lucide-react'
+import { Printer, FileDown, ImagePlus, RotateCcw, X } from 'lucide-react'
 import { StoredPhoto } from './PassportPhotoField'
+import { useDialog } from '../utils/dialog'
 import { requireApi, getErrorMessage } from '../utils/api'
+import { MAX_IMAGE_BYTES } from '../utils/constants'
 
 function DefaultInstituteLogo() {
   return (
@@ -33,10 +35,22 @@ export default function FormPreviewShell({
   onClose,
   children
 }) {
+  const { alertDialog } = useDialog()
   const [savingPdf, setSavingPdf] = useState(false)
   const [logoDataUrl, setLogoDataUrl] = useState('')
+  const [logoFailed, setLogoFailed] = useState(false)
   const [error, setError] = useState('')
   const logoInputRef = useRef(null)
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !savingPdf && !document.querySelector('.dialog-overlay')) {
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [savingPdf, onClose])
 
   useEffect(() => {
     document.body.classList.add('printing-admission')
@@ -63,18 +77,44 @@ export default function FormPreviewShell({
       e.target.value = ''
       return
     }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('Logo image must be 5 MB or smaller.')
+      e.target.value = ''
+      return
+    }
     const reader = new FileReader()
     reader.onload = async () => {
       if (typeof reader.result !== 'string') return
       setError('')
       try {
         const res = await requireApi().saveInstituteLogo(reader.result)
-        if (res?.dataUrl) setLogoDataUrl(res.dataUrl)
+        if (res?.dataUrl) {
+          setLogoFailed(false)
+          setLogoDataUrl(res.dataUrl)
+        }
       } catch (err) {
         setError(getErrorMessage(err))
+      } finally {
+        if (logoInputRef.current) logoInputRef.current.value = ''
       }
     }
+    reader.onerror = () => {
+      setError('Failed to read the selected logo file.')
+      if (logoInputRef.current) logoInputRef.current.value = ''
+    }
     reader.readAsDataURL(file)
+  }
+
+  const handleResetLogo = async () => {
+    setError('')
+    try {
+      await requireApi().resetInstituteLogo()
+      setLogoDataUrl('')
+      setLogoFailed(false)
+      if (logoInputRef.current) logoInputRef.current.value = ''
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
   }
 
   const handleSavePdf = async () => {
@@ -85,7 +125,10 @@ export default function FormPreviewShell({
         defaultFileName: defaultPdfName
       })
       if (res?.success) {
-        alert(`${pdfSuccessLabel} saved to:\n${res.path}`)
+        await alertDialog({
+          title: 'PDF Saved',
+          message: `${pdfSuccessLabel} saved to:\n${res.path}`
+        })
       }
     } catch (err) {
       setError(getErrorMessage(err))
@@ -95,7 +138,14 @@ export default function FormPreviewShell({
   }
 
   return createPortal(
-    <div className="modal-overlay admission-modal-overlay" role="dialog" aria-modal="true">
+    <div
+      className="modal-overlay admission-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !savingPdf) onClose()
+      }}
+    >
       <div className="admission-modal-shell">
         <div className="admission-toolbar no-print">
           <h3>{previewTitle}</h3>
@@ -114,6 +164,11 @@ export default function FormPreviewShell({
             >
               <ImagePlus size={16} /> {logoDataUrl ? 'Change Logo' : 'Upload Logo'}
             </button>
+            {logoDataUrl && (
+              <button type="button" className="btn-secondary" onClick={handleResetLogo}>
+                <RotateCcw size={15} /> Reset Logo
+              </button>
+            )}
             <button type="button" className="btn-primary" onClick={() => window.print()}>
               <Printer size={16} /> Print
             </button>
@@ -136,8 +191,13 @@ export default function FormPreviewShell({
           <div className="admission-header">
             <div className="admission-institute">
               <div className="admission-brand-row">
-                {logoDataUrl ? (
-                  <img src={logoDataUrl} alt="Lakshya Classes logo" className="admission-logo-img" />
+                {logoDataUrl && !logoFailed ? (
+                  <img
+                    src={logoDataUrl}
+                    alt="Lakshya Classes logo"
+                    className="admission-logo-img"
+                    onError={() => setLogoFailed(true)}
+                  />
                 ) : (
                   <DefaultInstituteLogo />
                 )}

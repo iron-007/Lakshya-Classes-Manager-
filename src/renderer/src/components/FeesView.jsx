@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Printer, FileText, Eye, X } from 'lucide-react'
 import { ModernDatePicker } from './ModernDatePicker'
 import MonthlyStudentFeesTab from './MonthlyStudentFeesTab'
@@ -8,12 +8,18 @@ import {
   COURSE_OPTIONS,
   BRANCH_OPTIONS,
   ACADEMIC_SESSIONS,
+  getCurrentAcademicSession,
+  isValidAcademicSession,
+  canonicalizeAcademicSession,
+  formatMonthKeyLabel,
   getTodayIso
 } from '../utils/constants'
 
 export default function FeesView() {
+  const defaultSession = getCurrentAcademicSession()
   const [feeFrequency, setFeeFrequency] = useState('Monthly') // Monthly | Yearly
-  const [academicSession, setAcademicSession] = useState('2026-27')
+  const [academicSession, setAcademicSession] = useState(() => getCurrentAcademicSession())
+  const [studentStatusFilter, setStudentStatusFilter] = useState('active') // active | inactive | all
   const [search, setSearch] = useState('')
   const [branchFilter, setBranchFilter] = useState('')
   const [classFilter, setClassFilter] = useState('')
@@ -37,23 +43,27 @@ export default function FeesView() {
   const [receiptData, setReceiptData] = useState(null)
   const [error, setError] = useState('')
 
-  const activePeriodKey =
-    feeFrequency === 'Yearly' ? `YEARLY:${academicSession.trim() || '2026-27'}` : ''
+  const trimmedSession = academicSession.trim()
+  const isYearlySessionValid = !trimmedSession || isValidAcademicSession(trimmedSession)
+  const normalizedSession =
+    canonicalizeAcademicSession(trimmedSession || defaultSession) || defaultSession
+  const activePeriodKey = feeFrequency === 'Yearly' ? `YEARLY:${normalizedSession}` : ''
 
-  const loadFees = useCallback(async () => {
+  const loadFees = async () => {
     try {
       const data = await requireApi().getFeesStatus({
         fee_frequency: feeFrequency,
         period_key: activePeriodKey,
         class_grade: classFilter,
-        coaching_branch: branchFilter
+        coaching_branch: branchFilter,
+        student_status: studentStatusFilter
       })
       setRecords(data)
       setError('')
     } catch (err) {
       setError(getErrorMessage(err))
     }
-  }, [feeFrequency, activePeriodKey, classFilter, branchFilter])
+  }
 
   useEffect(() => {
     let active = true
@@ -63,7 +73,8 @@ export default function FeesView() {
           fee_frequency: feeFrequency,
           period_key: activePeriodKey,
           class_grade: classFilter,
-          coaching_branch: branchFilter
+          coaching_branch: branchFilter,
+          student_status: studentStatusFilter
         })
         if (active) {
           setRecords(data)
@@ -77,7 +88,7 @@ export default function FeesView() {
     return () => {
       active = false
     }
-  }, [feeFrequency, activePeriodKey, classFilter, branchFilter])
+  }, [feeFrequency, activePeriodKey, classFilter, branchFilter, studentStatusFilter])
 
   const openPaymentModal = ({ student, frequency, monthYear, periodLabel, isUpdate = false }) => {
     const expectedFee = student.expected_fee ?? student.monthly_fee ?? 0
@@ -133,9 +144,27 @@ export default function FeesView() {
     }
   }
 
+  useEffect(() => {
+    if (!paymentModal) return undefined
+    const handleKeyDown = (e) => {
+      if (
+        e.key === 'Escape' &&
+        !savingPayment &&
+        !document.querySelector('.dialog-overlay') &&
+        !document.querySelector('.calendar-popover')
+      ) {
+        setPaymentModal(null)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [paymentModal, savingPayment])
+
   const q = search.trim().toLowerCase()
   const searchedRecords = records.filter((r) =>
-    q ? r.name.toLowerCase().includes(q) || r.roll_no.toLowerCase().includes(q) : true
+    q
+      ? (r.name || '').toLowerCase().includes(q) || (r.roll_no || '').toLowerCase().includes(q)
+      : true
   )
 
   const displayed =
@@ -162,6 +191,7 @@ export default function FeesView() {
     search ||
       branchFilter ||
       classFilter ||
+      studentStatusFilter !== 'active' ||
       (feeFrequency === 'Yearly' && statusFilter !== 'All') ||
       (feeFrequency === 'Monthly' && duesFilter !== 'All')
   )
@@ -227,9 +257,12 @@ export default function FeesView() {
             <h1>Lakshya Classes — {feeFrequency} Fee Students List</h1>
             <p>
               Printed on {new Date().toLocaleDateString()} · Total Students: {displayed.length}
-              {feeFrequency === 'Yearly' ? ` · Session: ${academicSession}` : ''}
+              {feeFrequency === 'Yearly' ? ` · Session: ${normalizedSession}` : ''}
               {branchFilter ? ` · Branch: ${branchFilter}` : ''}
               {classFilter ? ` · Course: ${classFilter}` : ''}
+              {studentStatusFilter !== 'active'
+                ? ` · Students: ${studentStatusFilter === 'inactive' ? 'Inactive Only' : 'All (Active & Inactive)'}`
+                : ''}
               {feeFrequency === 'Yearly' && statusFilter !== 'All'
                 ? ` · Status: ${statusFilter}`
                 : ''}
@@ -279,6 +312,15 @@ export default function FeesView() {
             </button>
           </div>
 
+          {feeFrequency === 'Yearly' && !isYearlySessionValid && (
+            <div className="error-banner no-print" role="alert">
+              <span>
+                Invalid Academic Session &ldquo;{trimmedSession}&rdquo;. Enter a 1-year session
+                such as {defaultSession}. Showing {defaultSession} records instead.
+              </span>
+            </div>
+          )}
+
           <div className="filter-bar no-print">
             <input
               placeholder="Search by student name or roll no..."
@@ -302,6 +344,19 @@ export default function FeesView() {
                 </datalist>
               </label>
             )}
+
+            <select
+              value={studentStatusFilter}
+              onChange={(e) => {
+                setMonthlyStudentTab(null)
+                setStudentStatusFilter(e.target.value)
+              }}
+              aria-label="Filter by student active status"
+            >
+              <option value="active">Active Students</option>
+              <option value="inactive">Inactive Students</option>
+              <option value="all">All Students (Active &amp; Inactive)</option>
+            </select>
 
             <select value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)}>
               <option value="">All Branches</option>
@@ -345,6 +400,7 @@ export default function FeesView() {
                   setSearch('')
                   setBranchFilter('')
                   setClassFilter('')
+                  setStudentStatusFilter('active')
                   setStatusFilter('All')
                   setDuesFilter('All')
                 }}
@@ -382,9 +438,14 @@ export default function FeesView() {
                     const totalDue = r.total_due || 0
                     return (
                       <tr key={r.student_id}>
-                        <td>{r.roll_no}</td>
+                        <td>{r.roll_no || <span className="cell-sub">Pending</span>}</td>
                         <td>
                           <strong>{r.name}</strong>
+                          {r.is_active === 0 && (
+                            <div className="cell-sub">
+                              Inactive · From {formatMonthKeyLabel(r.inactive_month)}
+                            </div>
+                          )}
                         </td>
                         <td>{r.coaching_branch || '-'}</td>
                         <td>
@@ -409,6 +470,8 @@ export default function FeesView() {
                                 {dueMonths.join(', ')} · ₹{totalDue}
                               </div>
                             </div>
+                          ) : r.is_active === 0 ? (
+                            <span className="badge-left-early">Left Early</span>
                           ) : (
                             <span className="badge-paid">Up to Date</span>
                           )}
@@ -455,12 +518,17 @@ export default function FeesView() {
                   displayed.map((r) => {
                     const expectedFee = r.expected_fee ?? r.monthly_fee ?? 0
                     const isPaid = r.status === 'Paid'
-                    const sessionLabel = `Session ${academicSession}`
+                    const sessionLabel = `Session ${normalizedSession}`
                     return (
                       <tr key={r.student_id}>
-                        <td>{r.roll_no}</td>
+                        <td>{r.roll_no || <span className="cell-sub">Pending</span>}</td>
                         <td>
                           <strong>{r.name}</strong>
+                          {r.is_active === 0 && (
+                            <div className="cell-sub">
+                              Inactive · From {formatMonthKeyLabel(r.inactive_month)}
+                            </div>
+                          )}
                         </td>
                         <td>{r.coaching_branch || '-'}</td>
                         <td>
@@ -471,8 +539,16 @@ export default function FeesView() {
                         </td>
                         <td>₹{expectedFee}</td>
                         <td>
-                          <span className={isPaid ? 'badge-paid' : 'badge-unpaid'}>
-                            {r.status}
+                          <span
+                            className={
+                              isPaid
+                                ? 'badge-paid'
+                                : r.is_active === 0
+                                  ? 'badge-left-early'
+                                  : 'badge-unpaid'
+                            }
+                          >
+                            {isPaid ? 'Paid' : r.is_active === 0 ? 'Left Early' : r.status}
                           </span>
                         </td>
                         <td>
@@ -536,6 +612,9 @@ export default function FeesView() {
           role="dialog"
           aria-modal="true"
           aria-label="Record Fee Payment"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingPayment) setPaymentModal(null)
+          }}
         >
           <div className="modal-card modal-sm">
             <div className="modal-header">
@@ -544,7 +623,7 @@ export default function FeesView() {
                   {paymentModal.isUpdate ? 'Update Fee Payment' : 'Record Fee Payment'}
                 </h3>
                 <p className="subtitle">
-                  {paymentModal.student.name} (Roll {paymentModal.student.roll_no}) ·{' '}
+                  {paymentModal.student.name} (Roll {paymentModal.student.roll_no || 'Pending'}) ·{' '}
                   {paymentModal.periodLabel}
                 </p>
               </div>
