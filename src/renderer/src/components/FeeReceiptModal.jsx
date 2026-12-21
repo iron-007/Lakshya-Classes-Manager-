@@ -1,4 +1,5 @@
 import FormPreviewShell from './FormPreviewShell'
+import { formatCurrency } from '../utils/format'
 
 export default function FeeReceiptModal({ receipt, onClose }) {
   if (!receipt) return null
@@ -69,12 +70,12 @@ export default function FeeReceiptModal({ receipt, onClose }) {
           </div>
           <div className="admission-item">
             <span className="label">Scheduled Fee</span>
-            <span className="value">₹{receipt.expected_fee ?? 0}</span>
+            <span className="value">{formatCurrency(receipt.expected_fee ?? 0)}</span>
           </div>
           <div className="admission-item">
             <span className="label">Amount Paid</span>
             <span className="value">
-              <strong>₹{receipt.amount_paid ?? 0}</strong>
+              <strong>{formatCurrency(receipt.amount_paid ?? 0)}</strong>
             </span>
           </div>
           <div className="admission-item">

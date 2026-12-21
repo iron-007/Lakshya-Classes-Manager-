@@ -85,8 +85,8 @@ export default function TeacherApplicationModal({ teacher, onClose }) {
 
       <div className="admission-declaration">
         <p>
-          I hereby declare that the information furnished above is true and accurate to the best
-          of my knowledge, and I agree to abide by the academic and conduct policies of Lakshya
+          I hereby declare that the information furnished above is true and accurate to the best of
+          my knowledge, and I agree to abide by the academic and conduct policies of Lakshya
           Classes.
         </p>
       </div>

@@ -2,25 +2,10 @@ import { useEffect, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Printer, FileDown, ImagePlus, RotateCcw, X } from 'lucide-react'
 import { StoredPhoto } from './PassportPhotoField'
-import { useDialog } from '../utils/dialog'
+import { DefaultInstituteLogo } from './SharedUI'
+import { useToast } from '../utils/toast'
 import { requireApi, getErrorMessage } from '../utils/api'
 import { MAX_IMAGE_BYTES } from '../utils/constants'
-
-function DefaultInstituteLogo() {
-  return (
-    <svg
-      className="admission-logo-img"
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <circle cx="32" cy="32" r="29" fill="#0f172a" stroke="#2563eb" strokeWidth="3" />
-      <circle cx="32" cy="32" r="19" stroke="#38bdf8" strokeWidth="2.5" />
-      <circle cx="32" cy="32" r="7" fill="#38bdf8" />
-    </svg>
-  )
-}
 
 export default function FormPreviewShell({
   previewTitle,
@@ -35,7 +20,7 @@ export default function FormPreviewShell({
   onClose,
   children
 }) {
-  const { alertDialog } = useDialog()
+  const { toast } = useToast()
   const [savingPdf, setSavingPdf] = useState(false)
   const [logoDataUrl, setLogoDataUrl] = useState('')
   const [logoFailed, setLogoFailed] = useState(false)
@@ -91,6 +76,7 @@ export default function FormPreviewShell({
         if (res?.dataUrl) {
           setLogoFailed(false)
           setLogoDataUrl(res.dataUrl)
+          window.dispatchEvent(new CustomEvent('lc-logo-updated', { detail: res.dataUrl }))
         }
       } catch (err) {
         setError(getErrorMessage(err))
@@ -111,6 +97,7 @@ export default function FormPreviewShell({
       await requireApi().resetInstituteLogo()
       setLogoDataUrl('')
       setLogoFailed(false)
+      window.dispatchEvent(new CustomEvent('lc-logo-updated', { detail: '' }))
       if (logoInputRef.current) logoInputRef.current.value = ''
     } catch (err) {
       setError(getErrorMessage(err))
@@ -125,9 +112,10 @@ export default function FormPreviewShell({
         defaultFileName: defaultPdfName
       })
       if (res?.success) {
-        await alertDialog({
+        toast({
           title: 'PDF Saved',
-          message: `${pdfSuccessLabel} saved to:\n${res.path}`
+          message: `${pdfSuccessLabel} saved to:\n${res.path}`,
+          variant: 'success'
         })
       }
     } catch (err) {
@@ -172,10 +160,15 @@ export default function FormPreviewShell({
             <button type="button" className="btn-primary" onClick={() => window.print()}>
               <Printer size={16} /> Print
             </button>
-            <button type="button" className="btn-primary" onClick={handleSavePdf} disabled={savingPdf}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleSavePdf}
+              disabled={savingPdf}
+            >
               <FileDown size={16} /> {savingPdf ? 'Saving PDF...' : 'Save as PDF'}
             </button>
-            <button type="button" className="btn-secondary" onClick={onClose}>
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={savingPdf}>
               <X size={16} /> Close
             </button>
           </div>

@@ -4,6 +4,7 @@ import PassportPhotoField from './PassportPhotoField'
 import { ModernDatePicker } from './ModernDatePicker'
 import { useDialog } from '../utils/dialog'
 import { requireApi, getErrorMessage } from '../utils/api'
+import { formatCurrency } from '../utils/format'
 import {
   COURSE_OPTIONS,
   BRANCH_OPTIONS,
@@ -15,6 +16,7 @@ import {
   isValidAcademicSession,
   buildRollNoPrefix,
   sanitizePhoneInput,
+  handlePhonePaste,
   isValidPhone10,
   getTodayIso,
   calculateAgeFromDob
@@ -163,8 +165,8 @@ export default function StudentFormTab({
 
   const courseDefaultFee = getDefaultFeeFor(form.class_grade, form.fee_frequency)
 
-  const handleParentContactChange = (rawContact) => {
-    const contact = sanitizePhoneInput(rawContact)
+  const handleParentContactChange = (rawContact, { stripPrefix = false } = {}) => {
+    const contact = sanitizePhoneInput(rawContact, { stripPrefix })
     setForm((prev) => ({
       ...prev,
       contact,
@@ -260,6 +262,7 @@ export default function StudentFormTab({
 
       await onSaved({
         lockedRollNo: lockAfter ? res?.roll_no || '' : '',
+        rollKept: Boolean(lockAfter && existingRollNo),
         studentName: trimmedName
       })
     } catch (err) {
@@ -285,8 +288,8 @@ export default function StudentFormTab({
         <div>
           <h2>{isEditing ? `Edit Student — ${initialStudent.name}` : 'Add New Student'}</h2>
           <p className="subtitle">
-            Fill in the student admission, course fee, and parent contact details. You can edit
-            this record until you click Lock.
+            Fill in the student admission, course fee, and parent contact details. You can edit this
+            record until you click Lock.
           </p>
         </div>
         <button type="button" className="btn-secondary back-btn" onClick={onCancel}>
@@ -297,7 +300,7 @@ export default function StudentFormTab({
       {error && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn-secondary" onClick={() => setError('')}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setError('')}>
             Dismiss
           </button>
         </div>
@@ -348,7 +351,7 @@ export default function StudentFormTab({
                 <input
                   type="number"
                   min="1"
-                  max="100"
+                  max="120"
                   placeholder="Auto-calculated or enter manually"
                   value={form.age}
                   onChange={(e) => {
@@ -505,7 +508,7 @@ export default function StudentFormTab({
                 courseDefaultFee !== '' &&
                 Number(form.fee_amount) !== Number(courseDefaultFee) && (
                   <span className="cell-sub">
-                    Custom fee kept (default: ₹{courseDefaultFee}){' '}
+                    Custom fee kept (default: {formatCurrency(courseDefaultFee)}){' '}
                     <button
                       type="button"
                       className="link-inline-btn"
@@ -544,7 +547,12 @@ export default function StudentFormTab({
                 title="Enter exactly 10 digits (numbers only)"
                 placeholder="10-digit Phone Number"
                 value={form.contact}
-                onChange={(e) => handleParentContactChange(e.target.value)}
+                onChange={(e) => handleParentContactChange(e.target.value, { stripPrefix: false })}
+                onPaste={(e) =>
+                  handlePhonePaste(e, form.contact, (val) =>
+                    handleParentContactChange(val, { stripPrefix: true })
+                  )
+                }
               />
             </label>
 
@@ -560,7 +568,15 @@ export default function StudentFormTab({
                 value={sameAsParent ? form.contact : form.whatsapp_number}
                 disabled={sameAsParent}
                 onChange={(e) =>
-                  setForm({ ...form, whatsapp_number: sanitizePhoneInput(e.target.value) })
+                  setForm({
+                    ...form,
+                    whatsapp_number: sanitizePhoneInput(e.target.value, { stripPrefix: false })
+                  })
+                }
+                onPaste={(e) =>
+                  handlePhonePaste(e, form.whatsapp_number, (val) =>
+                    setForm((prev) => ({ ...prev, whatsapp_number: val }))
+                  )
                 }
               />
               <label className="checkbox-inline">
@@ -594,12 +610,7 @@ export default function StudentFormTab({
               Cancel
             </button>
           </div>
-          <button
-            type="button"
-            className="btn-warning"
-            onClick={handleLockClick}
-            disabled={saving}
-          >
+          <button type="button" className="btn-warning" onClick={handleLockClick} disabled={saving}>
             <Lock size={16} /> {isEditing ? 'Lock Student' : 'Save & Lock'}
           </button>
         </div>

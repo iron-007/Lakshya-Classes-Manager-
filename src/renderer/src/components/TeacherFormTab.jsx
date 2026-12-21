@@ -10,6 +10,7 @@ import {
   BRANCH_OPTIONS,
   EXPERIENCE_OPTIONS,
   sanitizePhoneInput,
+  handlePhonePaste,
   isValidPhone10,
   parseAssignedClasses
 } from '../utils/constants'
@@ -43,12 +44,7 @@ function buildInitialTeacherForm(teacher) {
   }
 }
 
-export default function TeacherFormTab({
-  initialTeacher,
-  onSaved,
-  onCancel,
-  onDirtyChange
-}) {
+export default function TeacherFormTab({ initialTeacher, onSaved, onCancel, onDirtyChange }) {
   const { confirmDialog } = useDialog()
   const isEditing = Boolean(initialTeacher?.id)
   const [initialSnapshot] = useState(() => JSON.stringify(buildInitialTeacherForm(initialTeacher)))
@@ -151,8 +147,8 @@ export default function TeacherFormTab({
         <div>
           <h2>{isEditing ? `Edit Teacher — ${initialTeacher.name}` : 'Add New Teacher'}</h2>
           <p className="subtitle">
-            Manage faculty profile, contact, and passport-size photo. You can edit this record
-            until you click Lock.
+            Manage faculty profile, contact, and passport-size photo. You can edit this record until
+            you click Lock.
           </p>
         </div>
         <button type="button" className="btn-secondary back-btn" onClick={onCancel}>
@@ -163,7 +159,7 @@ export default function TeacherFormTab({
       {error && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn-secondary" onClick={() => setError('')}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setError('')}>
             Dismiss
           </button>
         </div>
@@ -205,7 +201,15 @@ export default function TeacherFormTab({
                   placeholder="10-digit Phone Number"
                   value={form.contact}
                   onChange={(e) =>
-                    setForm({ ...form, contact: sanitizePhoneInput(e.target.value) })
+                    setForm({
+                      ...form,
+                      contact: sanitizePhoneInput(e.target.value, { stripPrefix: false })
+                    })
+                  }
+                  onPaste={(e) =>
+                    handlePhonePaste(e, form.contact, (val) =>
+                      setForm((prev) => ({ ...prev, contact: val }))
+                    )
                   }
                 />
               </label>
@@ -318,12 +322,7 @@ export default function TeacherFormTab({
               Cancel
             </button>
           </div>
-          <button
-            type="button"
-            className="btn-warning"
-            onClick={handleLockClick}
-            disabled={saving}
-          >
+          <button type="button" className="btn-warning" onClick={handleLockClick} disabled={saving}>
             <Lock size={16} /> {isEditing ? 'Lock Teacher' : 'Save & Lock'}
           </button>
         </div>

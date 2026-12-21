@@ -5,7 +5,12 @@ import { MAX_IMAGE_BYTES } from '../utils/constants'
 /**
  * Displays a stored local photo via IPC data URL with an optional fallback label.
  */
-export function StoredPhoto({ photoPath, alt, className = 'passport-img', placeholder = 'No Photo' }) {
+export function StoredPhoto({
+  photoPath,
+  alt,
+  className = 'passport-img',
+  placeholder = 'No Photo'
+}) {
   const [loaded, setLoaded] = useState({ path: '', src: '', failed: false })
 
   useEffect(() => {
@@ -78,8 +83,7 @@ export default function PassportPhotoField({
     }
   }, [photoPath, pendingDataUrl])
 
-  const rawPreviewUrl =
-    pendingDataUrl || (photoPath && stored.path === photoPath ? stored.src : '')
+  const rawPreviewUrl = pendingDataUrl || (photoPath && stored.path === photoPath ? stored.src : '')
   const previewUrl = rawPreviewUrl && rawPreviewUrl !== failedSrc ? rawPreviewUrl : ''
 
   const handleFileChange = (e) => {

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { requireApi, getErrorMessage } from '../utils/api'
 
@@ -63,7 +64,7 @@ export default function CourseFeeSettingsModal({ courseFees, onSaved, onClose })
     }
   }
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay no-print"
       role="dialog"
@@ -81,7 +82,13 @@ export default function CourseFeeSettingsModal({ courseFees, onSaved, onClose })
               Enter Monthly fees (Yearly auto-calculates as 12 × Monthly; manual edits allowed).
             </p>
           </div>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close"
+          >
             <X size={18} />
           </button>
         </div>
@@ -142,6 +149,7 @@ export default function CourseFeeSettingsModal({ courseFees, onSaved, onClose })
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

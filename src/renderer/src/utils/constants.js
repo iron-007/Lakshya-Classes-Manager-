@@ -34,10 +34,35 @@ export const ACADEMIC_SESSIONS = getAcademicSessionOptions()
 
 export const FEE_FREQUENCIES = ['Monthly', 'Yearly']
 
-export function sanitizePhoneInput(value) {
-  return String(value || '')
-    .replace(/\D/g, '')
-    .slice(0, 10)
+export function sanitizePhoneInput(value, { stripPrefix = true } = {}) {
+  let digits = String(value || '').replace(/\D/g, '')
+  if (stripPrefix) {
+    if (digits.length === 14 && digits.startsWith('0091')) {
+      digits = digits.slice(4)
+    } else if (digits.length === 12 && digits.startsWith('91')) {
+      digits = digits.slice(2)
+    } else if (digits.length === 11 && digits.startsWith('0')) {
+      digits = digits.slice(1)
+    }
+  }
+  return digits.slice(0, 10)
+}
+
+export function handlePhonePaste(event, currentValue, onValue) {
+  const pasted = event.clipboardData?.getData('text') || ''
+  if (!pasted) return
+  event.preventDefault()
+  const pastedDigits = pasted.replace(/\D/g, '')
+  if (pastedDigits.length >= 10) {
+    onValue(sanitizePhoneInput(pasted, { stripPrefix: true }))
+    return
+  }
+  const input = event.currentTarget
+  const current = String(currentValue || '')
+  const start = input.selectionStart ?? current.length
+  const end = input.selectionEnd ?? current.length
+  const merged = `${current.slice(0, start)}${pasted}${current.slice(end)}`
+  onValue(sanitizePhoneInput(merged, { stripPrefix: true }))
 }
 
 export function isValidPhone10(value) {

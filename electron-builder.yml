@@ -20,7 +20,7 @@ asarUnpack:
 win:
   executableName: LakshyaClassesManager
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  artifactName: LakshyaClassesManager-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always

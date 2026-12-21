@@ -164,7 +164,8 @@ export function computeMonthlyPendingDues({
   referenceDate = new Date()
 }) {
   const lastCompletedKey = getLastCompletedMonthKey(referenceDate)
-  const normalizedInactive = !isActive && isValidMonthKey(inactiveMonth) ? inactiveMonth.trim() : null
+  const normalizedInactive =
+    !isActive && isValidMonthKey(inactiveMonth) ? inactiveMonth.trim() : null
   const { months } = getAcademicSessionMonths(academicSession, joiningMonth)
   const dueMonths = months.filter(
     (m) =>

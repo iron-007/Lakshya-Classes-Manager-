@@ -222,7 +222,9 @@ function migrateLegacyPhotoPaths() {
   if (logoRow?.value) {
     const normalizedLogo = toStoredPhotoPath(logoRow.value)
     if (normalizedLogo && normalizedLogo !== logoRow.value) {
-      db.run("UPDATE app_settings SET value = ? WHERE key = 'institute_logo_path'", [normalizedLogo])
+      db.run("UPDATE app_settings SET value = ? WHERE key = 'institute_logo_path'", [
+        normalizedLogo
+      ])
     }
   }
 }
@@ -272,7 +274,7 @@ export async function initDatabase() {
 
     db.run('PRAGMA foreign_keys = ON;')
 
-  db.run(`
+    db.run(`
     CREATE TABLE IF NOT EXISTS students (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -358,17 +360,17 @@ export async function initDatabase() {
     );
   `)
 
-  // Safe startup migrations for existing databases
-  ensureTableColumns('students', STUDENT_MIGRATION_COLUMNS)
-  ensureTableColumns('teachers', TEACHER_MIGRATION_COLUMNS)
-  ensureTableColumns('daily_activities', ACTIVITY_MIGRATION_COLUMNS)
-  ensureTableColumns('fee_records', FEE_RECORD_MIGRATION_COLUMNS)
+    // Safe startup migrations for existing databases
+    ensureTableColumns('students', STUDENT_MIGRATION_COLUMNS)
+    ensureTableColumns('teachers', TEACHER_MIGRATION_COLUMNS)
+    ensureTableColumns('daily_activities', ACTIVITY_MIGRATION_COLUMNS)
+    ensureTableColumns('fee_records', FEE_RECORD_MIGRATION_COLUMNS)
 
-  // Backfill fee_amount from legacy monthly_fee for existing student rows
-  db.run('UPDATE students SET fee_amount = monthly_fee WHERE fee_amount = 0 AND monthly_fee > 0;')
+    // Backfill fee_amount from legacy monthly_fee for existing student rows
+    db.run('UPDATE students SET fee_amount = monthly_fee WHERE fee_amount = 0 AND monthly_fee > 0;')
 
-  // Backfill daily_activities.coaching_branch from assigned teacher when missing
-  db.run(`
+    // Backfill daily_activities.coaching_branch from assigned teacher when missing
+    db.run(`
     UPDATE daily_activities
     SET coaching_branch = (
       SELECT teachers.coaching_branch
@@ -379,14 +381,14 @@ export async function initDatabase() {
       AND teacher_id IS NOT NULL;
   `)
 
-  // Merge legacy JEE Mains / JEE Advanced entries into Jee Mains/Advance
-  db.run(
-    "UPDATE students SET class_grade = 'Jee Mains/Advance' WHERE class_grade IN ('JEE Mains', 'JEE Advanced');"
-  )
-  db.run(
-    "UPDATE daily_activities SET class_grade = 'Jee Mains/Advance' WHERE class_grade IN ('JEE Mains', 'JEE Advanced');"
-  )
-  db.run(`
+    // Merge legacy JEE Mains / JEE Advanced entries into Jee Mains/Advance
+    db.run(
+      "UPDATE students SET class_grade = 'Jee Mains/Advance' WHERE class_grade IN ('JEE Mains', 'JEE Advanced');"
+    )
+    db.run(
+      "UPDATE daily_activities SET class_grade = 'Jee Mains/Advance' WHERE class_grade IN ('JEE Mains', 'JEE Advanced');"
+    )
+    db.run(`
     INSERT OR IGNORE INTO course_fees (course, monthly_fee, yearly_fee)
     SELECT 'Jee Mains/Advance', monthly_fee, yearly_fee
     FROM course_fees
@@ -395,25 +397,24 @@ export async function initDatabase() {
     ORDER BY CASE course WHEN 'JEE Mains' THEN 0 ELSE 1 END
     LIMIT 1;
   `)
-  db.run(
-    "DELETE FROM course_fees WHERE course IN ('JEE Mains', 'JEE Advanced');"
-  )
+    db.run("DELETE FROM course_fees WHERE course IN ('JEE Mains', 'JEE Advanced');")
 
-  // Normalize legacy absolute photo paths to portable relative paths inside photosRoot
-  migrateLegacyPhotoPaths()
+    // Normalize legacy absolute photo paths to portable relative paths inside photosRoot
+    migrateLegacyPhotoPaths()
 
-  // Seed roll-number counters from any existing auto-formatted student roll numbers
-  seedRollCountersFromStudents()
+    // Seed roll-number counters from any existing auto-formatted student roll numbers
+    seedRollCountersFromStudents()
 
-  // Seed default course-wise fee entries for all supported courses
-  for (const course of COURSES) {
-    db.run('INSERT OR IGNORE INTO course_fees (course, monthly_fee, yearly_fee) VALUES (?, 0, 0);', [
-      course
-    ])
-  }
+    // Seed default course-wise fee entries for all supported courses
+    for (const course of COURSES) {
+      db.run(
+        'INSERT OR IGNORE INTO course_fees (course, monthly_fee, yearly_fee) VALUES (?, 0, 0);',
+        [course]
+      )
+    }
 
-  saveDatabase()
-  return db
+    saveDatabase()
+    return db
   } catch (err) {
     if (db) {
       try {

@@ -10,13 +10,24 @@ let mainWindow = null
 function createWindow() {
   // Create the browser window.
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1280,
+    height: 820,
     minWidth: 980,
     minHeight: 620,
     show: false,
     title: 'Lakshya Classes Manager',
     autoHideMenuBar: true,
+    backgroundColor: '#eef3fc',
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden',
+          titleBarOverlay: {
+            color: '#eef3fc',
+            symbolColor: '#0f2147',
+            height: 38
+          }
+        }
+      : {}),
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

@@ -13,6 +13,7 @@ export function DialogProvider({ children }) {
   const activeTypeRef = useRef(null)
   const primaryBtnRef = useRef(null)
   const cancelBtnRef = useRef(null)
+  const dialogCardRef = useRef(null)
   const previousFocusRef = useRef(null)
 
   const closeDialog = useCallback((result) => {
@@ -79,7 +80,10 @@ export function DialogProvider({ children }) {
   useEffect(() => {
     if (!dialog) return undefined
     // Default keyboard focus to Cancel for destructive/warning confirmations so Enter won't delete/lock accidentally
-    if (dialog.type === 'confirm' && (dialog.variant === 'danger' || dialog.variant === 'warning')) {
+    if (
+      dialog.type === 'confirm' &&
+      (dialog.variant === 'danger' || dialog.variant === 'warning')
+    ) {
       cancelBtnRef.current?.focus()
     } else {
       primaryBtnRef.current?.focus()
@@ -89,6 +93,27 @@ export function DialogProvider({ children }) {
         e.preventDefault()
         e.stopPropagation()
         closeDialog(dialog.type === 'confirm' ? false : undefined)
+        return
+      }
+      if (e.key === 'Tab' && dialogCardRef.current) {
+        const focusables = [
+          ...dialogCardRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ]
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        } else if (!dialogCardRef.current.contains(document.activeElement)) {
+          e.preventDefault()
+          first.focus()
+        }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
@@ -113,7 +138,7 @@ export function DialogProvider({ children }) {
             aria-modal="true"
             aria-label={dialog.title}
           >
-            <div className="modal-card modal-sm">
+            <div className="modal-card modal-sm" ref={dialogCardRef}>
               <div className="modal-header">
                 <h3>{dialog.title}</h3>
                 <button

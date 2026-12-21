@@ -350,12 +350,19 @@ export function ModernMonthPicker({
       : [today.getFullYear(), today.getMonth() + 1]
 
   const [open, setOpen] = useState(false)
+  const [openUpward, setOpenUpward] = useState(false)
   const [viewYear, setViewYear] = useState(parsedYear)
 
   usePopoverDismiss(open, containerRef, () => setOpen(false))
 
   const toggleOpen = () => {
-    if (!open) setViewYear(parsedYear)
+    if (!open) {
+      setViewYear(parsedYear)
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect()
+        setOpenUpward(window.innerHeight - rect.bottom < 270 && rect.top > 270)
+      }
+    }
     setOpen((prev) => !prev)
   }
 
@@ -384,7 +391,7 @@ export function ModernMonthPicker({
       </div>
 
       {open && (
-        <div className="calendar-popover month-popover">
+        <div className={`calendar-popover month-popover ${openUpward ? 'open-upward' : ''}`}>
           <div className="calendar-header">
             <button
               type="button"
@@ -425,8 +432,7 @@ export function ModernMonthPicker({
             {SHORT_MONTHS.map((label, idx) => {
               const mm = String(idx + 1).padStart(2, '0')
               const isSelected = value === `${viewYear}-${mm}`
-              const isCurrentMonth =
-                today.getFullYear() === viewYear && today.getMonth() === idx
+              const isCurrentMonth = today.getFullYear() === viewYear && today.getMonth() === idx
               return (
                 <button
                   key={label}

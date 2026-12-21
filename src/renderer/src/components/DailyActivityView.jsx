@@ -1,15 +1,26 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Printer, Trash2, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Printer, Trash2, BookOpen, PlusCircle, X } from 'lucide-react'
 import { ModernDatePicker } from './ModernDatePicker'
+import { EmptyState } from './SharedUI'
 import { useDialog } from '../utils/dialog'
+import { useToast } from '../utils/toast'
 import { requireApi, getErrorMessage } from '../utils/api'
-import { COURSE_OPTIONS, BRANCH_OPTIONS, parseAssignedClasses, getTodayIso } from '../utils/constants'
+import {
+  COURSE_OPTIONS,
+  BRANCH_OPTIONS,
+  parseAssignedClasses,
+  getTodayIso
+} from '../utils/constants'
 
 export default function DailyActivityView() {
   const { confirmDialog } = useDialog()
+  const { toast } = useToast()
   const today = getTodayIso()
   const [activities, setActivities] = useState([])
   const [teachers, setTeachers] = useState([])
+  const [knownBranches, setKnownBranches] = useState(() => BRANCH_OPTIONS)
+  const [knownClasses, setKnownClasses] = useState(() => COURSE_OPTIONS)
   const [filterDate, setFilterDate] = useState('')
   const [filterBranch, setFilterBranch] = useState('')
   const [filterClass, setFilterClass] = useState('')
@@ -22,7 +33,6 @@ export default function DailyActivityView() {
   })
   const [deletingRange, setDeletingRange] = useState(false)
   const [rangeError, setRangeError] = useState('')
-  const [statusMessage, setStatusMessage] = useState('')
   const [error, setError] = useState('')
 
   const [form, setForm] = useState({
@@ -47,6 +57,12 @@ export default function DailyActivityView() {
       ])
       setActivities(logs)
       setTeachers(teacherList)
+      setKnownBranches((prev) => [
+        ...new Set([...prev, ...logs.map((a) => a.coaching_branch).filter(Boolean)])
+      ])
+      setKnownClasses((prev) => [
+        ...new Set([...prev, ...logs.map((a) => a.class_grade).filter(Boolean)])
+      ])
       setError('')
     } catch (err) {
       setError(getErrorMessage(err))
@@ -69,6 +85,12 @@ export default function DailyActivityView() {
         if (active) {
           setActivities(logs)
           setTeachers(teacherList)
+          setKnownBranches((prev) => [
+            ...new Set([...prev, ...logs.map((a) => a.coaching_branch).filter(Boolean)])
+          ])
+          setKnownClasses((prev) => [
+            ...new Set([...prev, ...logs.map((a) => a.class_grade).filter(Boolean)])
+          ])
           setError('')
         }
       } catch (err) {
@@ -134,24 +156,33 @@ export default function DailyActivityView() {
       })
       setForm({ ...form, topic_studied: '', notes: '' })
       await loadData()
+      toast({
+        title: 'Activity Logged',
+        message: `${form.class_grade} (${form.coaching_branch}) entry saved.`,
+        variant: 'success'
+      })
     } catch (err) {
       setError(getErrorMessage(err))
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (activity) => {
     const confirmed = await confirmDialog({
       title: 'Delete Activity Log?',
-      message: 'Delete this activity log entry? This cannot be undone.',
+      message: `Delete "${activity.topic_studied}" (${activity.class_grade} · ${activity.date})? This cannot be undone.`,
       confirmLabel: 'Delete',
       variant: 'danger'
     })
     if (!confirmed) return
     setError('')
-    setStatusMessage('')
     try {
-      await requireApi().deleteActivity(id)
+      await requireApi().deleteActivity(activity.id)
       await loadData()
+      toast({
+        title: 'Activity Deleted',
+        message: 'Classroom log entry removed.',
+        variant: 'info'
+      })
     } catch (err) {
       setError(getErrorMessage(err))
     }
@@ -213,10 +244,12 @@ export default function DailyActivityView() {
     try {
       const res = await requireApi().deleteActivityRange(rangeForm)
       setShowDeleteRangeModal(false)
-      setStatusMessage(
-        `Deleted ${res?.deletedCount ?? 0} activity log(s) from ${rangeForm.start_date} to ${rangeForm.end_date}.`
-      )
       await loadData()
+      toast({
+        title: 'Activities Deleted',
+        message: `Deleted ${res?.deletedCount ?? 0} log(s) from ${rangeForm.start_date} to ${rangeForm.end_date}.`,
+        variant: 'info'
+      })
     } catch (err) {
       setRangeError(getErrorMessage(err))
     } finally {
@@ -237,16 +270,15 @@ export default function DailyActivityView() {
         )
       : []
 
-  const filterBranchOptions = [
-    ...new Set([...BRANCH_OPTIONS, ...activities.map((a) => a.coaching_branch)])
-  ].filter(Boolean)
-
-  const filterClassOptions = [
-    ...new Set([...COURSE_OPTIONS, ...activities.map((a) => a.class_grade)])
-  ].filter(Boolean)
+  const hasFilters = Boolean(filterDate || filterBranch || filterClass)
+  const clearFilters = () => {
+    setFilterDate('')
+    setFilterBranch('')
+    setFilterClass('')
+  }
 
   return (
-    <div>
+    <div className="activity-view list-view-root">
       <div className="print-only-header">
         <h1>Lakshya Classes — Daily Class Activity Log</h1>
         <p>
@@ -258,291 +290,370 @@ export default function DailyActivityView() {
       </div>
 
       <div className="page-header-row no-print">
-        <h2>Class-Specific Daily Activity</h2>
+        <div>
+          <h2>Class-Specific Daily Activity</h2>
+          <p className="subtitle">
+            Record daily classroom topics taught by branch, class, and faculty.
+          </p>
+        </div>
         <div className="action-buttons">
           <button type="button" className="btn-secondary" onClick={() => window.print()}>
-            <Printer size={16} /> Print List
+            <Printer size={15} /> Print List
           </button>
-          <button type="button" className="btn-danger" onClick={openDeleteRangeModal}>
-            <Trash2 size={16} /> Delete by Date Range
+          <button type="button" className="btn-outline-danger" onClick={openDeleteRangeModal}>
+            <Trash2 size={15} /> Delete by Date Range
           </button>
         </div>
       </div>
 
-      {statusMessage && (
-        <div className="success-banner no-print" role="status">
-          <span>{statusMessage}</span>
-          <button type="button" className="btn-secondary" onClick={() => setStatusMessage('')}>
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {error && (
         <div className="error-banner no-print" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn-secondary" onClick={() => setError('')}>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setError('')}>
             Dismiss
           </button>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="form-grid no-print">
-        <ModernDatePicker
-          value={form.date}
-          onChange={(date) => setForm({ ...form, date })}
-          placeholder="Activity Date"
-          required
-        />
-        <select
-          value={form.coaching_branch}
-          onChange={(e) => handleBranchChange(e.target.value)}
-          required
-        >
-          <option value="">-- Select Branch --</option>
-          {BRANCH_OPTIONS.map((branch) => (
-            <option key={branch} value={branch}>
-              {branch}
-            </option>
-          ))}
-        </select>
-        <select
-          value={form.class_grade}
-          onChange={(e) => handleClassChange(e.target.value)}
-          disabled={!form.coaching_branch}
-          required
-        >
-          <option value="">
-            {!form.coaching_branch ? '-- Select Branch First --' : '-- Select Class --'}
-          </option>
-          {COURSE_OPTIONS.map((course) => (
-            <option key={course} value={course}>
-              {course}
-            </option>
-          ))}
-        </select>
-        <select
-          value={form.teacher_id}
-          onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
-          disabled={!form.coaching_branch || !form.class_grade}
-        >
-          <option value="">
-            {!form.coaching_branch
-              ? '-- Select Branch First --'
-              : branchTeachers.length === 0
-                ? `-- No teachers in ${form.coaching_branch} --`
-                : !form.class_grade
-                  ? '-- Select Class First --'
-                  : teachersForClass.length === 0
-                    ? `-- No teachers in ${form.coaching_branch} for ${form.class_grade} --`
-                    : '-- Select Teacher --'}
-          </option>
-          {teachersForClass.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} ({t.subject})
-            </option>
-          ))}
-        </select>
-        <input
-          placeholder="Topic Studied / Discussed"
-          value={form.topic_studied}
-          onChange={(e) => setForm({ ...form, topic_studied: e.target.value })}
-          required
-        />
-        <input
-          placeholder="Homework / Notes (Optional)"
-          value={form.notes}
-          onChange={(e) => setForm({ ...form, notes: e.target.value })}
-        />
-        <button type="submit" className="btn-primary">
-          Log Activity
-        </button>
+      {/* Quick Log Activity Card */}
+      <form onSubmit={handleSubmit} className="quick-log-card no-print">
+        <div className="quick-log-header">
+          <span className="quick-log-title">
+            <PlusCircle size={16} color="var(--teal)" /> Log Classroom Activity
+          </span>
+          <span className="cell-sub">Entries are final once logged</span>
+        </div>
+
+        <div className="quick-log-row-1">
+          <div className="field">
+            <span>Date *</span>
+            <ModernDatePicker
+              value={form.date}
+              onChange={(date) => setForm({ ...form, date })}
+              placeholder="Select date"
+              required
+            />
+          </div>
+
+          <label className="field">
+            <span>Branch *</span>
+            <select
+              value={form.coaching_branch}
+              onChange={(e) => handleBranchChange(e.target.value)}
+              required
+            >
+              <option value="">Select branch</option>
+              {BRANCH_OPTIONS.map((branch) => (
+                <option key={branch} value={branch}>
+                  {branch}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Class *</span>
+            <select
+              value={form.class_grade}
+              onChange={(e) => handleClassChange(e.target.value)}
+              disabled={!form.coaching_branch}
+              required
+            >
+              <option value="">
+                {!form.coaching_branch ? 'Pick branch first' : 'Select class'}
+              </option>
+              {COURSE_OPTIONS.map((course) => (
+                <option key={course} value={course}>
+                  {course}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Teacher (Optional)</span>
+            <select
+              value={form.teacher_id}
+              onChange={(e) => setForm({ ...form, teacher_id: e.target.value })}
+              disabled={!form.coaching_branch || !form.class_grade}
+            >
+              <option value="">
+                {!form.coaching_branch
+                  ? 'Pick branch first'
+                  : branchTeachers.length === 0
+                    ? `No teachers in ${form.coaching_branch}`
+                    : !form.class_grade
+                      ? 'Pick class first'
+                      : teachersForClass.length === 0
+                        ? `No teacher assigned to ${form.class_grade}`
+                        : 'Select teacher'}
+              </option>
+              {teachersForClass.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.subject})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="quick-log-row-2">
+          <label className="field">
+            <span>Topic Studied / Discussed *</span>
+            <input
+              placeholder="e.g., Quadratic Equations — Factorization & Roots"
+              value={form.topic_studied}
+              onChange={(e) => setForm({ ...form, topic_studied: e.target.value })}
+              required
+            />
+          </label>
+
+          <label className="field">
+            <span>Homework / Notes (Optional)</span>
+            <input
+              placeholder="e.g., Exercise 4.2 Q1–Q10"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
+          </label>
+
+          <button type="submit" className="btn-primary quick-log-submit">
+            <PlusCircle size={15} /> Log Activity
+          </button>
+        </div>
       </form>
 
-      <div className="filter-bar no-print">
+      {/* Visually distinct inline table toolbar */}
+      <div className="toolbar-meta-row no-print">
+        <span className="toolbar-section-title">
+          Activity Log <span className="cell-sub tabular-nums">({activities.length})</span>
+        </span>
+      </div>
+
+      <div className="filter-bar inline-toolbar no-print">
         <ModernDatePicker
           value={filterDate}
           onChange={(date) => setFilterDate(date)}
-          placeholder="Filter by Date"
+          placeholder="Filter by date"
         />
-        <select value={filterBranch} onChange={(e) => setFilterBranch(e.target.value)}>
+        <select
+          className="filter-select"
+          value={filterBranch}
+          onChange={(e) => setFilterBranch(e.target.value)}
+        >
           <option value="">All Branches</option>
-          {filterBranchOptions.map((b) => (
+          {knownBranches.map((b) => (
             <option key={b} value={b}>
               {b}
             </option>
           ))}
         </select>
-        <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
+        <select
+          className="filter-select"
+          value={filterClass}
+          onChange={(e) => setFilterClass(e.target.value)}
+        >
           <option value="">All Classes</option>
-          {filterClassOptions.map((c) => (
+          {knownClasses.map((c) => (
             <option key={c} value={c}>
               {c}
             </option>
           ))}
         </select>
-        {(filterDate || filterBranch || filterClass) && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setFilterDate('')
-              setFilterBranch('')
-              setFilterClass('')
-            }}
-          >
+        {hasFilters && (
+          <button type="button" className="btn-secondary btn-sm" onClick={clearFilters}>
             Clear Filters
           </button>
         )}
       </div>
 
-      <table className="printable-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Branch</th>
-            <th>Class</th>
-            <th>Teacher</th>
-            <th>Topic Studied</th>
-            <th>Notes</th>
-            <th className="no-print">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {activities.length === 0 ? (
+      <div className="table-scroll-wrap">
+        <table className="printable-table">
+          <thead>
             <tr>
-              <td colSpan="7" className="empty-row">
-                No activity logs found for the selected filters.
-              </td>
+              <th>Date</th>
+              <th>Branch</th>
+              <th>Class</th>
+              <th>Teacher</th>
+              <th>Topic Studied</th>
+              <th>Notes</th>
+              <th className="no-print" style={{ width: '56px', textAlign: 'right' }}>
+                Action
+              </th>
             </tr>
-          ) : (
-            activities.map((a) => (
-              <tr key={a.id}>
-                <td>{a.date}</td>
-                <td>{a.coaching_branch || '-'}</td>
-                <td>
-                  <strong>{a.class_grade}</strong>
-                </td>
-                <td>{a.teacher_name || 'Unassigned'}</td>
-                <td>{a.topic_studied}</td>
-                <td>{a.notes || '-'}</td>
-                <td className="no-print">
-                  <button type="button" className="btn-danger" onClick={() => handleDelete(a.id)}>
-                    Delete
-                  </button>
+          </thead>
+          <tbody>
+            {activities.length === 0 ? (
+              <tr>
+                <td colSpan="7" className="empty-row">
+                  <EmptyState
+                    icon={BookOpen}
+                    title={hasFilters ? 'No matching activity logs' : 'No classroom logs yet'}
+                    description={
+                      hasFilters
+                        ? 'Try changing the date, branch, or class filter above.'
+                        : 'Use the form above to record your first daily classroom activity.'
+                    }
+                    action={
+                      hasFilters ? (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={clearFilters}
+                        >
+                          Clear Filters
+                        </button>
+                      ) : null
+                    }
+                  />
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-
-      {showDeleteRangeModal && (
-        <div
-          className="modal-overlay no-print"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Delete Activities by Date Range"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !deletingRange) setShowDeleteRangeModal(false)
-          }}
-        >
-          <div className="modal-card modal-sm">
-            <div className="modal-header">
-              <div>
-                <h3>Delete Activities by Date Range</h3>
-                <p className="subtitle">
-                  Remove activity logs between two dates (inclusive).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => setShowDeleteRangeModal(false)}
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {rangeError && (
-              <div className="error-banner" role="alert">
-                <span>{rangeError}</span>
-              </div>
+            ) : (
+              activities.map((a) => (
+                <tr key={a.id}>
+                  <td className="tabular-nums whitespace-nowrap">{a.date}</td>
+                  <td className="whitespace-nowrap">
+                    {a.coaching_branch ? (
+                      <span className="pill-slate">{a.coaching_branch}</span>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <span className="pill-blue">{a.class_grade}</span>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {a.teacher_name || <span className="cell-sub">Unassigned</span>}
+                  </td>
+                  <td style={{ fontWeight: 500 }}>{a.topic_studied}</td>
+                  <td className="cell-sub" style={{ fontSize: '0.82rem' }}>
+                    {a.notes || '-'}
+                  </td>
+                  <td className="no-print" style={{ textAlign: 'right' }}>
+                    <button
+                      type="button"
+                      className="btn-ghost-danger"
+                      onClick={() => handleDelete(a)}
+                      title="Delete activity log"
+                      aria-label={`Delete activity log for ${a.topic_studied}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </td>
+                </tr>
+              ))
             )}
+          </tbody>
+        </table>
+      </div>
 
-            <form onSubmit={handleDeleteRange} className="modal-form-stack">
-              <div className="field">
-                <span>From Date *</span>
-                <ModernDatePicker
-                  value={rangeForm.start_date}
-                  onChange={(start_date) => setRangeForm((prev) => ({ ...prev, start_date }))}
-                  placeholder="Select start date"
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <span>To Date *</span>
-                <ModernDatePicker
-                  value={rangeForm.end_date}
-                  onChange={(end_date) => setRangeForm((prev) => ({ ...prev, end_date }))}
-                  placeholder="Select end date"
-                  required
-                />
-              </div>
-
-              <label className="field">
-                <span>Branch (Optional)</span>
-                <select
-                  value={rangeForm.coaching_branch}
-                  onChange={(e) =>
-                    setRangeForm((prev) => ({ ...prev, coaching_branch: e.target.value }))
-                  }
-                >
-                  <option value="">All Branches</option>
-                  {filterBranchOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="field">
-                <span>Class (Optional)</span>
-                <select
-                  value={rangeForm.class_grade}
-                  onChange={(e) =>
-                    setRangeForm((prev) => ({ ...prev, class_grade: e.target.value }))
-                  }
-                >
-                  <option value="">All Classes</option>
-                  {filterClassOptions.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="modal-footer">
-                <button type="submit" className="btn-danger" disabled={deletingRange}>
-                  {deletingRange ? 'Deleting...' : 'Delete Activities'}
-                </button>
+      {showDeleteRangeModal &&
+        createPortal(
+          <div
+            className="modal-overlay no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete Activities by Date Range"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !deletingRange) setShowDeleteRangeModal(false)
+            }}
+          >
+            <div className="modal-card modal-sm">
+              <div className="modal-header">
+                <div>
+                  <h3>Delete Activities by Date Range</h3>
+                  <p className="subtitle">Remove activity logs between two dates (inclusive).</p>
+                </div>
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="btn-icon"
                   onClick={() => setShowDeleteRangeModal(false)}
                   disabled={deletingRange}
+                  aria-label="Close"
                 >
-                  Cancel
+                  <X size={18} />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              {rangeError && (
+                <div className="error-banner" role="alert">
+                  <span>{rangeError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleDeleteRange} className="modal-form-stack">
+                <div className="field">
+                  <span>From Date *</span>
+                  <ModernDatePicker
+                    value={rangeForm.start_date}
+                    onChange={(start_date) => setRangeForm((prev) => ({ ...prev, start_date }))}
+                    placeholder="Select start date"
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <span>To Date *</span>
+                  <ModernDatePicker
+                    value={rangeForm.end_date}
+                    onChange={(end_date) => setRangeForm((prev) => ({ ...prev, end_date }))}
+                    placeholder="Select end date"
+                    required
+                  />
+                </div>
+
+                <label className="field">
+                  <span>Branch (Optional)</span>
+                  <select
+                    value={rangeForm.coaching_branch}
+                    onChange={(e) =>
+                      setRangeForm((prev) => ({ ...prev, coaching_branch: e.target.value }))
+                    }
+                  >
+                    <option value="">All Branches</option>
+                    {knownBranches.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Class (Optional)</span>
+                  <select
+                    value={rangeForm.class_grade}
+                    onChange={(e) =>
+                      setRangeForm((prev) => ({ ...prev, class_grade: e.target.value }))
+                    }
+                  >
+                    <option value="">All Classes</option>
+                    {knownClasses.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="modal-footer">
+                  <button type="submit" className="btn-danger" disabled={deletingRange}>
+                    {deletingRange ? 'Deleting...' : 'Delete Activities'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setShowDeleteRangeModal(false)}
+                    disabled={deletingRange}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 }

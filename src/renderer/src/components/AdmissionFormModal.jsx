@@ -1,5 +1,6 @@
 import FormPreviewShell from './FormPreviewShell'
 import { formatMonthKeyLabel } from '../utils/constants'
+import { formatCurrency } from '../utils/format'
 
 export default function AdmissionFormModal({ student, onClose }) {
   if (!student) return null
@@ -96,7 +97,7 @@ export default function AdmissionFormModal({ student, onClose }) {
           <div className="admission-item">
             <span className="label">Fee Plan</span>
             <span className="value">
-              {feeFrequency} — ₹{feeAmount}
+              {feeFrequency} — {formatCurrency(feeAmount)}
             </span>
           </div>
           {feeFrequency === 'Monthly' && (
@@ -128,8 +129,8 @@ export default function AdmissionFormModal({ student, onClose }) {
 
       <div className="admission-declaration">
         <p>
-          I hereby declare that the information provided above is true and accurate to the best
-          of my knowledge, and I agree to abide by the rules and fee schedule of the institute.
+          I hereby declare that the information provided above is true and accurate to the best of
+          my knowledge, and I agree to abide by the rules and fee schedule of the institute.
         </p>
       </div>
 

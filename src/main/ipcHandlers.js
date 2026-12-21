@@ -17,6 +17,7 @@ import {
 } from './database'
 import { writeBackupArchive } from './zipBackup'
 import {
+  JOINING_MONTH_OPTIONS,
   computeMonthlyPendingDues,
   getLocalDateIso,
   isValidAcademicSession,
@@ -79,7 +80,7 @@ async function readManagedPhotoAsDataUrl(filePath) {
   }
 }
 
-function savePhotoFromDataUrl({ category, dataUrl }) {
+function savePhotoFromDataUrl({ category, dataUrl } = {}) {
   if (!dataUrl || typeof dataUrl !== 'string') return null
   const match = dataUrl.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i)
   if (!match) {
@@ -93,8 +94,7 @@ function savePhotoFromDataUrl({ category, dataUrl }) {
   if (buffer.length > MAX_IMAGE_BYTES) {
     throw new Error('Image must be 5 MB or smaller.')
   }
-  const safeCategory =
-    category === 'teachers' || category === 'branding' ? category : 'students'
+  const safeCategory = category === 'teachers' || category === 'branding' ? category : 'students'
   const targetDir = getPhotosDir(safeCategory)
   const fileName = `${safeCategory}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`
   const targetPath = path.join(targetDir, fileName)
@@ -139,6 +139,75 @@ function optionalAge(val) {
     throw new Error('Age must be a whole number between 1 and 120.')
   }
   return num
+}
+
+function requireIsoDate(val, label) {
+  const trimmed = requireNonEmptyString(val, label)
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(trimmed)) {
+    throw new Error(`${label} must use YYYY-MM-DD format.`)
+  }
+  const [y, m, d] = trimmed.split('-').map(Number)
+  const dt = new Date(y, m - 1, d)
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    throw new Error(`${label} is not a valid calendar date.`)
+  }
+  return trimmed
+}
+
+function normalizeJoiningMonth(val) {
+  const trimmed = optionalTrimmed(val)
+  if (!trimmed) return 'April'
+  const match = JOINING_MONTH_OPTIONS.find((m) => m.toLowerCase() === trimmed.toLowerCase())
+  if (!match) {
+    throw new Error('Joining Month must be a month between April and March.')
+  }
+  return match
+}
+
+const NATURAL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+function compareByCourseAndRoll(a, b, idKey = 'id') {
+  const courseDiff = NATURAL_COLLATOR.compare(a.class_grade || '', b.class_grade || '')
+  if (courseDiff !== 0) return courseDiff
+  const rollA = (a.roll_no || '').trim()
+  const rollB = (b.roll_no || '').trim()
+  if (Boolean(rollA) !== Boolean(rollB)) return rollA ? -1 : 1
+  if (rollA && rollB) {
+    const rollDiff = NATURAL_COLLATOR.compare(rollA, rollB)
+    if (rollDiff !== 0) return rollDiff
+  }
+  return (Number(a[idKey]) || 0) - (Number(b[idKey]) || 0)
+}
+
+function writeFileAtomically(filePath, buffer) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  const tempPath = `${filePath}.${process.pid}.tmp`
+  let fd = null
+  let renamed = false
+  try {
+    fd = fs.openSync(tempPath, 'w')
+    fs.writeFileSync(fd, buffer)
+    fs.fsyncSync(fd)
+    fs.closeSync(fd)
+    fd = null
+    fs.renameSync(tempPath, filePath)
+    renamed = true
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd)
+      } catch {
+        // Ignore close failure during unwind
+      }
+    }
+    if (!renamed) {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath)
+      } catch {
+        // Ignore temp cleanup failure
+      }
+    }
+  }
 }
 
 function optionalPhone10(val, label) {
@@ -225,8 +294,8 @@ function saveRollCounter(prefix, seq) {
 
 export function registerIpcHandlers() {
   // --- 0. PHOTOS ---
-  ipcMain.handle('photos:save', (_, payload) => {
-    const savedPath = savePhotoFromDataUrl(payload)
+  ipcMain.handle('photos:save', (_, payload = {}) => {
+    const savedPath = savePhotoFromDataUrl(payload || {})
     return { success: true, path: savedPath }
   })
 
@@ -236,10 +305,7 @@ export function registerIpcHandlers() {
 
   // --- 1. STUDENTS ---
   ipcMain.handle('students:getAll', () => {
-    return queryAll(
-      `SELECT * FROM students
-       ORDER BY class_grade, CASE WHEN COALESCE(TRIM(roll_no), '') = '' THEN 1 ELSE 0 END, roll_no, id`
-    )
+    return queryAll('SELECT * FROM students').sort((a, b) => compareByCourseAndRoll(a, b, 'id'))
   })
 
   ipcMain.handle('students:add', (_, s = {}) => {
@@ -253,7 +319,7 @@ export function registerIpcHandlers() {
     const feeFrequency = s.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
     const feeAmount = requireNonNegativeNumber(s.fee_amount ?? s.monthly_fee, 'Course-Wise Fees', 0)
     const legacyMonthlyFee = feeFrequency === 'Monthly' ? feeAmount : 0
-    const joiningMonth = feeFrequency === 'Monthly' ? optionalTrimmed(s.joining_month) || 'April' : null
+    const joiningMonth = feeFrequency === 'Monthly' ? normalizeJoiningMonth(s.joining_month) : null
     const age = optionalAge(s.age)
     const contact = optionalPhone10(s.contact, 'Parent Contact')
     const whatsappNumber = optionalPhone10(s.whatsapp_number, 'WhatsApp Number')
@@ -344,7 +410,7 @@ export function registerIpcHandlers() {
     const feeFrequency = s.fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
     const feeAmount = requireNonNegativeNumber(s.fee_amount ?? s.monthly_fee, 'Course-Wise Fees', 0)
     const legacyMonthlyFee = feeFrequency === 'Monthly' ? feeAmount : 0
-    const joiningMonth = feeFrequency === 'Monthly' ? optionalTrimmed(s.joining_month) || 'April' : null
+    const joiningMonth = feeFrequency === 'Monthly' ? normalizeJoiningMonth(s.joining_month) : null
     const age = optionalAge(s.age)
     const contact = optionalPhone10(s.contact, 'Parent Contact')
     const whatsappNumber = optionalPhone10(s.whatsapp_number, 'WhatsApp Number')
@@ -456,11 +522,9 @@ export function registerIpcHandlers() {
     })
 
     runTransaction(() => {
-      runQuery(
-        'UPDATE students SET is_locked = 1, roll_no = ? WHERE id = ?',
-        [finalRollNo, id],
-        { skipSave: true }
-      )
+      runQuery('UPDATE students SET is_locked = 1, roll_no = ? WHERE id = ?', [finalRollNo, id], {
+        skipSave: true
+      })
       if (allocation) {
         saveRollCounter(allocation.prefix, allocation.nextSeq)
       }
@@ -468,34 +532,37 @@ export function registerIpcHandlers() {
     return { success: true, roll_no: finalRollNo }
   })
 
-  ipcMain.handle('students:markInactive', (_, { id: rawId, inactive_month, inactive_reason } = {}) => {
-    const id = requireValidId(rawId, 'Student ID')
-    const existing = queryAll(
-      'SELECT id, COALESCE(is_locked, 0) AS is_locked, COALESCE(is_active, 1) AS is_active FROM students WHERE id = ?',
-      [id]
-    )[0]
-    if (!existing) {
-      throw new Error('Student record not found.')
-    }
-    if (!existing.is_locked) {
-      throw new Error(
-        'Only locked student records can be marked inactive. Please lock the student form first.'
+  ipcMain.handle(
+    'students:markInactive',
+    (_, { id: rawId, inactive_month, inactive_reason } = {}) => {
+      const id = requireValidId(rawId, 'Student ID')
+      const existing = queryAll(
+        'SELECT id, COALESCE(is_locked, 0) AS is_locked, COALESCE(is_active, 1) AS is_active FROM students WHERE id = ?',
+        [id]
+      )[0]
+      if (!existing) {
+        throw new Error('Student record not found.')
+      }
+      if (!existing.is_locked) {
+        throw new Error(
+          'Only locked student records can be marked inactive. Please lock the student form first.'
+        )
+      }
+      if (!existing.is_active) {
+        throw new Error('Student is already marked inactive.')
+      }
+      const monthKey = requireNonEmptyString(inactive_month, 'Inactive Month')
+      if (!isValidMonthKey(monthKey)) {
+        throw new Error('Inactive Month must use YYYY-MM format.')
+      }
+      const reason = optionalTrimmed(inactive_reason)
+      runQuery(
+        'UPDATE students SET is_active = 0, inactive_month = ?, inactive_reason = ? WHERE id = ?',
+        [monthKey, reason, id]
       )
+      return { success: true, inactive_month: monthKey }
     }
-    if (!existing.is_active) {
-      throw new Error('Student is already marked inactive.')
-    }
-    const monthKey = requireNonEmptyString(inactive_month, 'Inactive Month')
-    if (!isValidMonthKey(monthKey)) {
-      throw new Error('Inactive Month must use YYYY-MM format.')
-    }
-    const reason = optionalTrimmed(inactive_reason)
-    runQuery(
-      'UPDATE students SET is_active = 0, inactive_month = ?, inactive_reason = ? WHERE id = ?',
-      [monthKey, reason, id]
-    )
-    return { success: true, inactive_month: monthKey }
-  })
+  )
 
   ipcMain.handle('students:reactivate', (_, rawId) => {
     const id = requireValidId(rawId, 'Student ID')
@@ -706,14 +773,16 @@ export function registerIpcHandlers() {
       throw new Error('Teacher record is locked and cannot be deleted.')
     }
     // Preserve branch on any legacy/direct-API activity row still missing coaching_branch before FK sets teacher_id = NULL
-    runQuery(
-      `UPDATE daily_activities
-       SET coaching_branch = (SELECT coaching_branch FROM teachers WHERE id = ?)
-       WHERE teacher_id = ? AND (coaching_branch IS NULL OR coaching_branch = '')`,
-      [id, id],
-      { skipSave: true }
-    )
-    runQuery('DELETE FROM teachers WHERE id = ?', [id])
+    runTransaction(() => {
+      runQuery(
+        `UPDATE daily_activities
+         SET coaching_branch = (SELECT coaching_branch FROM teachers WHERE id = ?)
+         WHERE teacher_id = ? AND (coaching_branch IS NULL OR coaching_branch = '')`,
+        [id, id],
+        { skipSave: true }
+      )
+      runQuery('DELETE FROM teachers WHERE id = ?', [id], { skipSave: true })
+    })
     if (existing.photo_path) {
       removeManagedPhoto(existing.photo_path)
     }
@@ -786,7 +855,7 @@ export function registerIpcHandlers() {
   })
 
   ipcMain.handle('activities:add', (_, a = {}) => {
-    const date = requireNonEmptyString(a.date, 'Activity Date')
+    const date = requireIsoDate(a.date, 'Activity Date')
     const classGrade = requireNonEmptyString(a.class_grade, 'Class')
     const topicStudied = requireNonEmptyString(a.topic_studied, 'Topic Studied')
     const coachingBranch = optionalTrimmed(a.coaching_branch)
@@ -826,14 +895,13 @@ export function registerIpcHandlers() {
   ipcMain.handle(
     'activities:deleteRange',
     (_, { start_date, end_date, coaching_branch, class_grade } = {}) => {
-      if (!start_date || !end_date) {
-        throw new Error('Both From Date and To Date are required.')
-      }
-      if (start_date > end_date) {
+      const startDate = requireIsoDate(start_date, 'From Date')
+      const endDate = requireIsoDate(end_date, 'To Date')
+      if (startDate > endDate) {
         throw new Error('From Date cannot be after To Date.')
       }
       let where = 'date >= ? AND date <= ?'
-      const params = [start_date, end_date]
+      const params = [startDate, endDate]
       if (coaching_branch) {
         where +=
           " AND COALESCE(NULLIF(coaching_branch, ''), (SELECT teachers.coaching_branch FROM teachers WHERE teachers.id = daily_activities.teacher_id)) = ?"
@@ -866,6 +934,7 @@ export function registerIpcHandlers() {
         s.id AS student_id,
         s.name,
         s.roll_no,
+        s.photo_path,
         s.class_grade,
         s.coaching_branch,
         s.academic_session,
@@ -902,9 +971,7 @@ export function registerIpcHandlers() {
       query += ' AND s.class_grade = ?'
       params.push(class_grade)
     }
-    query +=
-      " ORDER BY s.class_grade, CASE WHEN COALESCE(TRIM(s.roll_no), '') = '' THEN 1 ELSE 0 END, s.roll_no, s.id"
-    const rows = queryAll(query, params)
+    const rows = queryAll(query, params).sort((a, b) => compareByCourseAndRoll(a, b, 'student_id'))
 
     if (freq === 'Monthly') {
       const paidRecords = queryAll(
@@ -997,8 +1064,12 @@ export function registerIpcHandlers() {
   })
 
   ipcMain.handle('fees:getStudentMonthlyHistory', (_, { student_id, start_year, year } = {}) => {
+    const studentId = requireValidId(student_id, 'Student ID')
     if (start_year !== undefined && start_year !== null && start_year !== '') {
       const startNum = Number(start_year)
+      if (!Number.isInteger(startNum) || startNum < 1900 || startNum > 2200) {
+        throw new Error('Invalid academic start year.')
+      }
       const fromMonth = `${startNum}-04`
       const toMonth = `${startNum + 1}-03`
       return queryAll(
@@ -1009,10 +1080,14 @@ export function registerIpcHandlers() {
            AND month_year >= ?
            AND month_year <= ?
          ORDER BY month_year ASC`,
-        [student_id, fromMonth, toMonth]
+        [studentId, fromMonth, toMonth]
       )
     }
 
+    const yearNum = Number(year)
+    if (!Number.isInteger(yearNum) || yearNum < 1900 || yearNum > 2200) {
+      throw new Error('Invalid year.')
+    }
     return queryAll(
       `SELECT id AS fee_id, month_year, amount_paid, payment_date, notes
        FROM fee_records
@@ -1020,7 +1095,7 @@ export function registerIpcHandlers() {
          AND COALESCE(fee_frequency, 'Monthly') = 'Monthly'
          AND month_year LIKE ?
        ORDER BY month_year ASC`,
-      [student_id, `${year}-%`]
+      [studentId, `${yearNum}-%`]
     )
   })
 
@@ -1028,7 +1103,14 @@ export function registerIpcHandlers() {
     'fees:markPaid',
     (
       _,
-      { student_id, month_year, fee_frequency = 'Monthly', amount_paid, payment_date, notes = '' } = {}
+      {
+        student_id,
+        month_year,
+        fee_frequency = 'Monthly',
+        amount_paid,
+        payment_date,
+        notes = ''
+      } = {}
     ) => {
       const studentId = requireValidId(student_id, 'Student ID')
       const freq = fee_frequency === 'Yearly' ? 'Yearly' : 'Monthly'
@@ -1081,7 +1163,23 @@ export function registerIpcHandlers() {
         }
         monthYear = `YEARLY:${canonicalSession}`
 
-        // Reuse any legacy Yearly alias (e.g., YEARLY:26-27) for the same start year so updates never duplicate rows
+        // Prefer an existing canonical row before reusing any legacy Yearly alias (avoids UNIQUE collisions)
+        const existingCanonical = queryAll(
+          `SELECT id
+           FROM fee_records
+           WHERE student_id = ? AND month_year = ?`,
+          [studentId, monthYear]
+        )[0]
+        if (existingCanonical) {
+          runQuery(
+            `UPDATE fee_records
+             SET fee_frequency = 'Yearly', amount_paid = ?, payment_date = ?, notes = ?
+             WHERE id = ?`,
+            [amountPaid, paymentDate, safeNotes, existingCanonical.id]
+          )
+          return { success: true }
+        }
+
         const targetStartYear = normalizeSessionStartYear(canonicalSession)
         const existingYearlyRows = queryAll(
           `SELECT id, month_year
@@ -1108,6 +1206,9 @@ export function registerIpcHandlers() {
           )
           return { success: true }
         }
+        if (!student.is_active) {
+          throw new Error('Cannot mark yearly fee paid because this student is marked inactive.')
+        }
       }
 
       const existing = queryAll(
@@ -1116,10 +1217,7 @@ export function registerIpcHandlers() {
          WHERE student_id = ? AND month_year = ?`,
         [studentId, monthYear]
       )[0]
-      if (
-        existing &&
-        (existing.fee_frequency === 'Monthly' || /^\d{4}-\d{2}$/.test(monthYear))
-      ) {
+      if (existing && (existing.fee_frequency === 'Monthly' || /^\d{4}-\d{2}$/.test(monthYear))) {
         throw new Error('Monthly fee for this month is already marked paid and cannot be updated.')
       }
 
@@ -1192,7 +1290,7 @@ export function registerIpcHandlers() {
       pageSize: 'A4'
     })
     try {
-      fs.writeFileSync(filePath, pdfBuffer)
+      writeFileAtomically(filePath, pdfBuffer)
     } catch (err) {
       if (err && ['EBUSY', 'EACCES', 'EPERM'].includes(err.code)) {
         throw new Error(
